@@ -40,7 +40,7 @@ final case class Frontmatter(
 
 object Frontmatter:
 
-  /** Frontmatter with the warnings for the values that reading it ignored. */
+  /** Frontmatter with a warning for each value that does not have the shape OKF defines. */
   final case class Decoded(frontmatter: Frontmatter, warnings: Chunk[OkfWarning] = Chunk.empty) derives CanEqual
 
   val empty: Frontmatter = Frontmatter()

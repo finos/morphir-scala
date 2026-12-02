@@ -3,7 +3,15 @@ package morphir.knowledge.okf
 import kyo.*
 import morphir.langkit.markdown.{MD, MdNode, MdProfile, YamlDocText}
 
-/** One markdown file inside an OKF bundle: frontmatter plus a parsed body. */
+/**
+ * One markdown file inside an OKF bundle: frontmatter plus a parsed body (OKF v0.3 §4).
+ *
+ * The name covers every such file. `kind` says whether OKF calls it a concept (§3.2) or something else, such as an
+ * index.
+ *
+ * @param warnings
+ *   the frontmatter values that do not have the shape OKF defines (§11.2)
+ */
 final case class Concept(
     path: String,
     frontmatter: Frontmatter,

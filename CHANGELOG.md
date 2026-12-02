@@ -17,6 +17,24 @@ a release.
   the new `openspec` skill, which answers OpenSpec questions and routes requests. The copies in `.cursor/`, `.gemini/`,
   `.github/` and `.opencode/` are removed; those agents read `.agents/skills/`. On Windows, clone with
   `core.symlinks` set to `true` to get the links. The commands do not change.
+- `morphir-knowledge-okf` reads bundles as an Open Knowledge Format v0.3 consumer. A bundle needs no root `index.md` and
+  no `okf_version`. One unreadable document no longer fails `Bundle.parse`. Frontmatter values are read leniently: a
+  null, an empty string and an empty list are absent, one item is a list with one item, and unknown top-level keys are
+  kept in `Frontmatter.extensions`. `Concept.warnings` lists the values that do not have the defined shape.
+  `OkfPath.resolve` and `Bundle.resolve` resolve a path field such as `superseded_by`. These changes are
+  source-incompatible:
+  - `Bundle.okfVersion` moves to `Bundle.metadata.okfVersion`, and is now a `Maybe[String]`.
+  - `Bundle.index` is now a `Maybe[Concept]`.
+  - `Bundle.concepts` holds only files with a non-empty `type`. The other `.md` files are in `Bundle.skipped`, files that
+    do not end in `.md` are in `Bundle.assets`, and unreadable documents are in `Bundle.invalid`. A path with a segment
+    that starts with `.` is left out.
+  - `OkfError.MissingBundleIndex` is removed. Check `Bundle.index` instead.
+  - `OkfError.InvalidFrontmatter` has a second field, the `path` of the document.
+  - `DocKind.of(path)` is replaced by `DocKind.classify(path, frontmatter)`, and `DocKind` has a new case, `Skipped`.
+  - `Frontmatter.status` is a `Maybe[Status]`, and `Frontmatter.staleAfter` is a `Maybe[StaleAfter]`. `Status.raw` gives
+    the text. `Concept.effectiveStatus`, `isCurrent` and `isStale(now)` apply the rules for absent and malformed values.
+  - `Frontmatter` has new fields between the old ones, so construct it with named arguments. It no longer derives
+    `Schema`; use `Frontmatter.parse`.
 
 ## [0.5.0-M13] - 2026-10-31
 
