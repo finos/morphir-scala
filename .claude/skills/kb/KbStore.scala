@@ -16,18 +16,48 @@ import kyo.*
 import scala.jdk.CollectionConverters.*
 import org.commonmark.node.{AbstractVisitor, Link, Node, Text}
 import org.commonmark.parser.{IncludeSourceSpans, Parser}
-import org.yaml.snakeyaml.{LoaderOptions, Yaml}
+import org.yaml.snakeyaml.{DumperOptions, LoaderOptions, Yaml}
 import org.yaml.snakeyaml.constructor.SafeConstructor
+import org.yaml.snakeyaml.nodes.Tag
+import org.yaml.snakeyaml.representer.Representer
+import org.yaml.snakeyaml.resolver.Resolver
 
 object KbStore:
 
   private val parser: Parser =
     Parser.builder().includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES).build()
 
+  /** SnakeYAML's YAML 1.1 resolver, less the two implicit tags that change a scalar from what the author wrote.
+    *
+    *   - **Timestamps.** The stock resolver turns an unquoted `2026-07-28` into a `java.util.Date`, and it also turns
+    *     an offset-free `2026-09-23T10:00:00` into a UTC instant, so a value that OKF v0.3 §5 calls malformed would
+    *     pass. Without the tag, every timestamp-like scalar stays the exact string written, quoted or not, and
+    *     `KbCheck.parseInstant` reads it under OKF's rules.
+    *   - **Leading-zero octal.** YAML 1.1 reads an unquoted `0043` as octal 35, so `superseded_by: 0043` named record
+    *     0035. YAML 1.2's core schema, which OKF names, has no such form. A numeral with a leading zero stays a string.
+    *
+    * Every other implicit tag (booleans, decimal and hexadecimal integers, floats, nulls, merge keys) is kept.
+    */
+  private final class AsWrittenResolver extends Resolver:
+    override protected def addImplicitResolvers(): Unit =
+      addImplicitResolver(Tag.BOOL, Resolver.BOOL, "yYnNtTfFoO", 10)
+      addImplicitResolver(Tag.INT, AsWrittenResolver.Int, "-+0123456789")
+      addImplicitResolver(Tag.FLOAT, Resolver.FLOAT, "-+0123456789.")
+      addImplicitResolver(Tag.MERGE, Resolver.MERGE, "<", 10)
+      addImplicitResolver(Tag.NULL, Resolver.NULL, "~nN\u0000", 10)
+      addImplicitResolver(Tag.NULL, Resolver.EMPTY, null, 10)
+
+  private object AsWrittenResolver:
+    /** SnakeYAML's `Resolver.INT` without its base-8 alternative. */
+    val Int: java.util.regex.Pattern = java.util.regex.Pattern.compile(
+      "^(?:[-+]?0b_*[0-1][0-1_]*|[-+]?(?:0|[1-9][0-9_]*)|[-+]?0x_*[0-9a-fA-F][0-9a-fA-F_]*|[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+)$"
+    )
+
   private def newYaml(): Yaml =
     val opts = LoaderOptions()
     opts.setAllowDuplicateKeys(false)
-    Yaml(SafeConstructor(opts))
+    val dumper = DumperOptions()
+    Yaml(SafeConstructor(opts), Representer(dumper), dumper, opts, AsWrittenResolver())
 
   // ------------------------------------------------------------ pure parsing
 
@@ -252,7 +282,8 @@ object KbStore:
         subIndexes = sorted.filter(_.kind == DocKind.SubIndex),
         concepts = sorted.filter(_.isConcept),
         assets = assets,
-        mirror = mirror
+        mirror = mirror,
+        subLogs = sorted.filter(d => d.kind == DocKind.Log && d.rel.length > 1)
       )
 
   /** Loads the whole knowledge base rooted at `kbRoot` — the directory holding `bundles/`. */

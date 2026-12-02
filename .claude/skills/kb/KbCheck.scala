@@ -214,7 +214,7 @@ object KbCheck:
 
   private def unknownKeys(where: String, d: Doc): Seq[Finding] =
     d.fm.values.keys.filterNot(Frontmatter.isRecognized).toSeq.sorted.map { k =>
-      Finding(Severity.Info, "frontmatter-unknown-key", where, Some(1), s"frontmatter key `$k` is recognized by neither OKF v0.2 nor this tooling")
+      Finding(Severity.Info, "frontmatter-unknown-key", where, Some(1), s"frontmatter key `$k` is recognized by neither OKF v0.3 nor this tooling")
     }
 
   private def parseDate(s: String): Option[LocalDate] =

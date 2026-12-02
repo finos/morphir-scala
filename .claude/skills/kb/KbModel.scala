@@ -134,8 +134,10 @@ case class Frontmatter(values: Map[String, Any]):
   def description: Option[String] = str("description")
   def resource: Option[String] = str("resource")
   def status: Option[String] = str("status")
-  def staleAfter: Option[String] = str("stale_after")
+  /** The `stale_after` scalar exactly as written. Empty counts as absent (OKF v0.3 §11.2). */
+  def staleAfter: Option[String] = str("stale_after").filter(_.trim.nonEmpty)
   def okfVersion: Option[String] = str("okf_version")
+  def supersededBy: Option[String] = str("superseded_by").map(_.trim).filter(_.nonEmpty)
   def tags: List[String] = strList("tags")
 
   def sources: List[SourceRef] = mapsAt("sources").flatMap { m =>
@@ -161,21 +163,18 @@ object Frontmatter:
     case l: java.lang.Long => l.toString
     case d: java.lang.Double => d.toString
     case b: java.lang.Boolean => b.toString
-    // SnakeYAML resolves an unquoted `2026-07-28` to a java.util.Date. Without this, every date-valued field —
-    // OKF's `stale_after`, intent's `created` and `state_since` — silently reads as absent.
-    case d: java.util.Date =>
-      java.time.Instant.ofEpochMilli(d.getTime).atZone(java.time.ZoneOffset.UTC).toLocalDate.toString
+    // There is no java.util.Date case. KbStore builds SnakeYAML with no implicit timestamp tag, so an unquoted
+    // `2026-07-28` arrives here as the String the author wrote. See KbStore.newYaml.
   }
 
-  /** Frontmatter keys OKF v0.2 defines. Anything else is producer-specific and merely reported, never rejected. */
+  /** Frontmatter keys OKF v0.3 defines: the concept keys of §4.1, §5 and §10, and the bundle metadata of §8.1.
+    * Anything else is producer-specific and merely reported, never rejected.
+    */
   val Known: Set[String] = Set(
     "type", "title", "description", "resource", "tags",
-    "sources", "generated", "verified", "status", "stale_after",
+    "sources", "usage_window", "generated", "verified", "status", "superseded_by", "stale_after",
     "runtime", "parameters", "computation", "executor", "attester",
-    "okf_version",
-    // Vendoring: `sync` marks a bundle that mirrors an upstream repository, `kb_upstream` records which file a
-    // mirrored concept came from. Both are stripped back out by `kb sync push`.
-    "sync", "kb_upstream"
+    "okf_version", "license"
   )
 
   /** Keys this tooling defines on top of OKF, and therefore understands.
@@ -185,17 +184,25 @@ object Frontmatter:
     * that distinction honest: `Known` is what the spec says, `ProducerKnown` is what we added.
     */
   val ProducerKnown: Set[String] = Set(
-    // intent register (KbIntent.scala)
+    // intent register (KbIntent.scala). `superseded_by` is OKF's own key (§5.4), so it is in `Known`.
     "state", "kind", "breaking", "created", "state_since", "issue", "capability",
-    "superseded_by", "reason", "artifacts", "implementation_baselines",
+    "reason", "artifacts", "implementation_baselines",
     // intent bundle configuration, on the bundle-root index only
     "intent", "system", "capability_bundle", "stale_after_days",
-    // decision register (KbDecision.scala) — `state`, `superseded_by` and `reason` are shared with intent above
-    "decided", "supersedes"
+    // decision register (KbDecision.scala) — `state` and `reason` are shared with intent above
+    "decided", "supersedes",
+    // Vendoring: `sync` marks a bundle that mirrors an upstream repository, `kb_upstream` records which file a
+    // mirrored concept came from. Both are stripped back out by `kb sync push`.
+    "sync", "kb_upstream"
   )
 
-  /** Keys that neither OKF nor this tooling defines are the only ones worth reporting. */
-  def isRecognized(key: String): Boolean = Known.contains(key) || ProducerKnown.contains(key)
+  /** OKF v0.3 §4.1 reserves the `x-` prefix for producers: no OKF version will define such a key. */
+  def isExtension(key: String): Boolean = key.startsWith("x-")
+
+  /** Keys that neither OKF nor this tooling defines, and that are not extension keys, are the only ones worth
+    * reporting.
+    */
+  def isRecognized(key: String): Boolean = Known.contains(key) || ProducerKnown.contains(key) || isExtension(key)
 
   val Statuses: Set[String] = Set("draft", "stable", "deprecated")
 
@@ -235,11 +242,13 @@ case class Bundle(
     concepts: Seq[Doc],
     assets: Seq[Asset] = Nil,
     /** Segments of the mirrored subtree, when the bundle vendors an upstream repository. */
-    mirror: Option[Seq[String]] = None
+    mirror: Option[Seq[String]] = None,
+    /** `log.md` files below the bundle root. OKF permits a log at any level (§9), and each one is checked. */
+    subLogs: Seq[Doc] = Nil
 ):
   def mirrorRoot: Option[Path] = mirror.map(_.foldLeft(root)(_ / _))
   def label: String = group.map(g => s"$g/$name").getOrElse(name)
-  def allDocs: Seq[Doc] = Seq(index) ++ log ++ subIndexes ++ concepts
+  def allDocs: Seq[Doc] = Seq(index) ++ log ++ subLogs ++ subIndexes ++ concepts
   /** Concepts written here rather than mirrored — what most checks and reports mean by "the bundle's concepts". */
   def authoredConcepts: Seq[Doc] = concepts.filterNot(_.vendored)
   def allIndexes: Seq[Doc] = index +: subIndexes

@@ -91,6 +91,36 @@ class KbParsingSpec extends Test[Any]:
       val fm = KbStore.parseFrontmatter("type: Intent\ncreated: 2026-07-28\n").toOption.get
       assert(fm.str("created").contains("2026-07-28"))
     }
+    "keeps timestamp scalars exactly as written, quoted or not" in {
+      val fm = KbStore
+        .parseFrontmatter(
+          "type: Concept\nstale_after: 2026-09-23T10:00:00\nquoted: \"2026-09-23T10:00:00\"\nstate_since: 2026-07-28\n"
+        )
+        .toOption
+        .get
+      assert(fm.staleAfter.contains("2026-09-23T10:00:00"), s"got ${fm.values}")
+      assert(fm.str("quoted").contains("2026-09-23T10:00:00"))
+      assert(fm.str("state_since").contains("2026-07-28"))
+    }
+    "keeps register dates readable as dates" in {
+      val unquoted = KbStore.parseFrontmatter("type: Intent\ncreated: 2026-07-28\nstate_since: \"2026-07-29\"\n").toOption.get
+      val intent = Intent(KbStore.parseDoc(Path("/kb/0001-x.md"), Path("/kb"), "---\ncreated: 2026-07-28\n---\n"))
+      assert(intent.created.contains(LocalDate.parse("2026-07-28")))
+      assert(unquoted.str("state_since").contains("2026-07-29"))
+      val decision = Decision(KbStore.parseDoc(Path("/kb/0001-x.md"), Path("/kb"), "---\ndecided: 2026-07-28\n---\n"), "b")
+      assert(decision.decided.contains(LocalDate.parse("2026-07-28")))
+    }
+    "regression: an unquoted leading-zero id is not octal" in {
+      // YAML 1.1 reads `0043` as octal 35, so `superseded_by: 0043` silently named record 0035.
+      val fm = KbStore.parseFrontmatter("type: Intent\nsuperseded_by: 0043\nstale_after_days: 60\n").toOption.get
+      assert(fm.supersededBy.contains("0043"), s"got ${fm.values}")
+      assert(fm.str("stale_after_days").contains("60"))
+    }
+    "still reads booleans, so `intent: true` marks a bundle" in {
+      val fm = KbStore.parseFrontmatter("intent: true\nbreaking: false\n").toOption.get
+      assert(fm.values.get("intent").contains(java.lang.Boolean.TRUE))
+      assert(fm.values.get("breaking").contains(java.lang.Boolean.FALSE))
+    }
     "reads tags and nested sources" in {
       val fm = KbStore
         .parseFrontmatter("type: Concept\ntags: [a, b]\nsources:\n  - id: s1\n    resource: https://example.com/x.md\n")
@@ -461,6 +491,29 @@ class KbCheckSpec extends Test[Any]:
           s"code fences must not count as figures, got ${findings.filter(_.check.startsWith("figure-")).map(_.check)}"
         )
       }
+    }
+  }
+
+  "frontmatter keys" - {
+    def unknown(frontmatter: String): Seq[String] =
+      val root = Path("/kb")
+      val doc = KbStore.parseDoc(root / "bundles" / "demo" / "a.md", root / "bundles" / "demo", s"---\n$frontmatter---\n\nBody.\n")
+      KbCheck.pureDocFindings(Kb(root, Nil, Nil), doc, today).filter(_.check == "frontmatter-unknown-key").map(_.message)
+
+    "every key OKF v0.3 defines is recognized" in {
+      val keys = "type: T\nstatus: deprecated\nsuperseded_by: /new.md\nusage_window: { from: \"2026-06-01\", to: \"2026-06-30\" }\nlicense: Apache-2.0\n"
+      assert(unknown(keys).isEmpty, s"got ${unknown(keys)}")
+      assert(Frontmatter.Known.contains("superseded_by"), "OKF defines it, so it is not a producer key")
+    }
+    "an extension key is recognized" in {
+      assert(unknown("type: T\nx-morphir-owner: team:kb\n").isEmpty)
+    }
+    "any other key is reported at info level, naming OKF v0.3" in {
+      val root = Path("/kb")
+      val doc = KbStore.parseDoc(root / "a.md", root, "---\ntype: T\nowner: someone\n---\n\nBody.\n")
+      val found = KbCheck.pureDocFindings(Kb(root, Nil, Nil), doc, today).filter(_.check == "frontmatter-unknown-key")
+      assert(found.map(_.severity) == Seq(Severity.Info), s"got $found")
+      assert(found.head.message.contains("`owner`") && found.head.message.contains("neither OKF v0.3 nor this tooling"))
     }
   }
 
