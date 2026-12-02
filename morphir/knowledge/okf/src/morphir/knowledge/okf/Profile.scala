@@ -9,6 +9,8 @@ import kyo.*
  * throws, or that gives a value that breaks a rule, contributes nothing, and the run continues. The failure is a
  * [[ProfileFailure]], and validation reports it as a `profile-invalid` error.
  *
+ * Where a member says that validation reads it, [[RulePlan.merge]] reads it instead when the profile is in a plan.
+ *
  * mission-control has the same trait. Its registers, reference fields, templates, options and derived metadata are not
  * part of this library.
  */

@@ -93,13 +93,123 @@ A `Profile` is a trait with a default for everything but its name. Pass the same
 
 | Hook | When it is called | How often | What a failure drops |
 | --- | --- | --- | --- |
-| `vocabulary`, `bundleKeys`, `ruleSets`, `severities` | at the start of `validate` | one time for each profile | everything from that hook |
+| `vocabulary`, `bundleKeys`, `ruleSets`, `severities` | at the start of `validate`, or in `RulePlan.merge` | one time for each profile | everything from that hook |
 | `treatsAsAsset(path)` | in `Bundle.load` | one time for each Markdown file | the answer for that file |
 | `relations(bundle, document)` | in `Graph.build` | one time for each readable document | the links for that document |
 
 A hook fails when it throws, and when it gives a rule name that is not kebab case or a key that cannot be a frontmatter
 key. Each profile and hook that failed gives one `profile-invalid` error, and everything else runs. The failures of
 `treatsAsAsset` travel in `Bundle.profileFailures`.
+
+### Rule packs
+
+A rule pack is a set of rules in a YAML file, for a team that wants its own rules without Scala code:
+
+```yaml
+pack: team-decisions
+vocabulary:
+  - { key: owner, description: The team that owns the decision }
+rules:
+  - name: decision-needs-owner
+    severity: error
+    select: { type: Decision }
+    require: { fields: [owner] }
+  - name: unique-decision-titles
+    select: { type: Decision }
+    unique: title
+tests:
+  - fixture: fixtures/missing-owner
+    expect:
+      - { rule: decision-needs-owner, path: /decisions/0001.md }
+```
+
+The format is that of mission-control v0.3.0, and its
+[documentation](https://github.com/moonrockz/mission-control/blob/v0.3.0/pkgs/okf/packs/README.mbt.md) describes every
+key. `MissionControlParityTests` pins the behavior: it has the 34 pack tests of mission-control, with their results. The
+table of differences below has what those tests do not cover.
+
+A rule has a `name`, and can have a `description`, a `severity` (`error`, `warn` or `info`; the default is `warn`) and a
+`select`. The keys `type`, `status`, `tag` and `bundle` of a selector have their own meaning, and any other key is a
+frontmatter field. A concept must match all of them, and letter case does not count. A rule without `select` applies to
+every concept. A rule has exactly one check:
+
+| Check | What it reports |
+| --- | --- |
+| `require: { fields: [a, b] }` | each field without a value |
+| `field: status` with `one-of: [a, b]` | each value that is not in the list |
+| `links: { to: SELECTOR, min: 1, max: 2 }` | a concept that links to too few or too many documents that the selector matches. `min` is 1 and `max` has no limit by default. |
+| `unique: title` | each concept that shares a value with another selected concept |
+| `section: Consequences` | a concept without that heading |
+
+A pack runs as a profile. The library reads no files, so the caller gives the text, and a path for the reports:
+
+```scala
+val decisions = Map(
+  "decisions/0001.md" -> "---\ntype: Decision\ntitle: Use YAML\n---\n\nWe use YAML.\n",
+  "decisions/0002.md" -> "---\ntype: Decision\ntitle: Use Kyo\nowner: data\n---\n\nWe use Kyo.\n"
+)
+
+def checked(packText: String): Result[OkfError, Report] =
+  for
+    bundle    <- Bundle.parse("design", decisions)
+    design    <- BundleLabel.parse("design")
+    knowledge <- Knowledge(Chunk(Placed(design, StorePath.root, bundle)))
+    origin    <- PackOrigin.parse("rules/decisions.yaml")
+    pack = PackLoad.read(origin, packText)
+  yield Okf.validateAt(Instant.Epoch, knowledge, Chunk(RuleSets.okfV03Conformance), profiles = Chunk(pack.profile))
+
+// The findings with the pack above:
+//   error design:/decisions/0001.md decision-needs-owner
+```
+
+`RulePack.parse` gives the pack or a `PackError`, with the problem and its line. Every key that the format does not
+define is an error. `PackLoad.read` never fails: a pack that does not parse has a profile that reports
+`rule-pack-invalid`, and the other packs still run.
+
+To run a test case of a pack, read the bundle at `PackTest.fixturePath`, validate it with the pack, and give the findings
+to `PackTest.compare`. Only findings of the rules of the pack count.
+
+### Layers
+
+`RulePlan.merge` combines the rules of several places. The order is always the base rules, the policy root, the bundle
+layers and the command line:
+
+```scala
+def layered(packText: String): Result[OkfError, RulePlan] =
+  for
+    origin   <- PackOrigin.parse("rules/decisions.yaml")
+    design   <- BundleLabel.parse("design")
+    titles   <- RuleName.parse("unique-decision-titles")
+    linkRule <- RuleName.parse("link-broken")
+    house = RuleSource.FromPack(PackLoad.read(origin, packText))
+  yield RulePlan.merge(
+    base = Chunk(RuleSets.okfV03Conformance, RuleSets.advisory),
+    policy = PolicyLayer(sources = Chunk(house), severities = Chunk(linkRule -> Severity.Error)),
+    layers = Chunk(
+      RuleLayer.ForBundle(design, severities = Chunk(titles -> Severity.Error)),
+      RuleLayer.CommandLine(disabled = Chunk(titles))
+    )
+  )
+
+// The findings of the merge:
+//   warn rule-override-refused the command line cannot turn off `unique-decision-titles`: the configuration does not mark it as overridable
+```
+
+Pass the plan to `Okf.validate` in place of the rule sets, the configuration and the profiles.
+
+- The policy root can change every rule, without a finding.
+- A layer below it can add rules and raise a severity. It can lower a severity or turn a rule off only when the rule is
+  overridable: a base rule, a name in `PolicyLayer.overridable`, or a rule with `overridable: true` in a pack of the
+  policy root. Anything else gives a `rule-override-refused` warning and changes nothing. A rule that is turned off gives
+  `rule-disabled`.
+- The first definition of a rule name counts. To change an inherited rule, a pack defines a rule with another name and
+  `replaces: the-inherited-rule`.
+- A bundle layer is about its own bundle. Its rules select only concepts of the bundle, so `unique` compares only those,
+  but `links` still counts documents of other bundles. Its vocabulary is known only in the bundle, and its severities and
+  disabled rules apply only to findings about the bundle.
+
+`RulePlan.forBundle` lists the rules of a bundle, each with its severity, the layer that set it, the layer that defines
+the rule, and what replaced it or turned it off.
 
 ### Differences from mission-control
 
@@ -121,6 +231,13 @@ The model, the rule names and the default severities are those of `pkgs/okf` in
 | Keys without a value | can be unknown keys | never unknown keys | They are the same as absent keys (§11.2). |
 | Index entries | one line of source | the whole list item, compared without markup | A description can continue on the next line. |
 | SPDX expressions | no parentheses | parentheses | `MIT AND (Apache-2.0 OR BSD-3-Clause)` is valid SPDX. |
+| Layers | one merge gives one list of rules, so a caller merges once for each bundle that has a layer | one merge gives the rules of each bundle | A bundle layer must not change the findings about other bundles. |
+| Rules in code on a bundle layer | run over every bundle | see only the documents of the bundle | They have the scope of the rules of a pack. |
+| `select: { bundle: x }` and a bundle layer for `x` | both also match a bundle with the label `group/x` | only the selector does | A layer is for exactly one bundle. |
+| A severity or `disabled` in the policy root, for a rule that a lower layer adds | applies at the end, after the changes of the lower layers | applies when the rule is added | A lower layer can still make the rule stricter, and the plan shows who set the severity. |
+| `require` for a field with a mapping | the field has no value | the field has a value | `sources: [{ resource: a }]` is not empty. |
+| Expected findings with and without a line | each takes the first finding that fits, in the order of the pack | those with a line choose first | A run that can meet every expectation must pass. |
+| Line of a second rule with the same name | the start of the rule | the line of its `name` | It is the key at fault. |
 | Files under a path that starts with `.` | a profile can make an asset of one | never part of the bundle | OKF §3.2 says so. |
 
 ## Other modules

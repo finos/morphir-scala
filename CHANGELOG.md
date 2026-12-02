@@ -23,6 +23,11 @@ a release.
   v0.3 conformance rules and advisory rules, with the rule names of mission-control v0.3.0. A `Profile` adds vocabulary,
   rules, severities, links and asset classification. The README of the module has an example, and the differences from
   mission-control.
+- `morphir-knowledge-okf` reads validation rules from YAML rule packs, in the format of mission-control v0.3.0.
+  `RulePack.parse` gives a pack or an error with its line, and `PackLoad` keeps an invalid pack from stopping the others.
+  A pack runs as a `Profile`. `RulePlan.merge` combines a policy root, bundle layers and the command line, where a lower
+  layer can only make the rules stricter unless the policy root allows more. `PackTest.compare` compares the test cases
+  of a pack with a fixture run. A parity suite runs the 34 rule-pack tests of mission-control.
 
 ### Changed
 - **Breaking (source):** `Compiler` in `morphir-langkit-markdown` has three new abstract methods, `footnoteReference`,
