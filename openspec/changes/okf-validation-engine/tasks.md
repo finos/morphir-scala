@@ -7,13 +7,13 @@ one reviewable slice, and each is green on its own. Unless a task says otherwise
 
 ## 1. Traversal (TRV-1, TRV-2, TRV-3)
 
-- [ ] 1.1 Add `BundleLabel`, `StorePath`, `DocKey`, `Placed` and `Knowledge`. `apply` fails on a duplicate label or on
+- [x] 1.1 Add `BundleLabel`, `StorePath`, `DocKey`, `Placed` and `Knowledge`. `apply` fails on a duplicate label or on
   nested roots. Add `bundleAt` and `document`, and carry each bundle's invalid documents. Verify with tests for both
   scenarios under "Address documents by bundle and path", and a nested-root case.
-- [ ] 1.2 Add the line index and `Concept.lineOf`, and link extraction over the AST with classification, resolution
+- [x] 1.2 Add the line index and `Concept.lineOf`, and link extraction over the AST with classification, resolution
   (fragment and query stripped, percent-decoded) and the escape flag. Verify with tests for every scenario under
   "Extract links with lines", "Classify and resolve link destinations" and "Keep escapes visible".
-- [ ] 1.3 Add `Edge` (with the path-field `resolution`), `EdgeKind`, `Target` and `Graph.build`, with `outbound`,
+- [x] 1.3 Add `Edge` (with the path-field `resolution`), `EdgeKind`, `Target` and `Graph.build`, with `outbound`,
   `backlinks`, `broken`, `brokenLinksTo` and `orphans(countIndexLinks)`:
   - path-field edges only to concepts of the same bundle, through `OkfPath.resolve`
   - profile relations, tested with a stub profile
@@ -21,17 +21,17 @@ one reviewable slice, and each is green on its own. Unless a task says otherwise
 
   Verify with tests for every scenario under "Build the link graph", "Keep broken links in the graph" and "Report
   orphans", run over the spec's running example as one fixture.
-- [ ] 1.4 Add `RelatedDepth`, `LinkDirection` and `Graph.related`, a `@tailrec` breadth-first walk, plus
+- [x] 1.4 Add `RelatedDepth`, `LinkDirection` and `Graph.related`, a `@tailrec` breadth-first walk, plus
   `Graph.supersession` (`NotDeprecated`, `Current`, `Cycle`, `Broken`). Verify with tests for every scenario under
   "Walk related documents" and "Follow supersession chains". Include an index document in the walk: it is added but
   not expanded.
-- [ ] 1.5 Write scaladoc for every public traversal type, citing OKF v0.3 §6 and mission-control's names. Verify with
+- [x] 1.5 Write scaladoc for every public traversal type, citing OKF v0.3 §6 and mission-control's names. Verify with
   `./mill --ticker false -i ci.lint`, and with the `private[okf]` probe from the langkit CONTRIBUTING guide, which must
   fail to compile against `internal`.
 
 ## 2. Validation engine and built-in rules (VAL-1, VAL-2, VAL-3, VAL-4)
 
-- [ ] 2.1 Add `RuleName`, `Severity`, `FindingSubject`, `Issue`, `Finding` (with its `Ordering`), `Rule`, `RuleSet`,
+- [x] 2.1 Add `RuleName`, `Severity`, `FindingSubject`, `Issue`, `Finding` (with its `Ordering`), `Rule`, `RuleSet`,
   `ValidationContext`, `ValidationConfig`, `Report` (`count`, `fails(strict)`, `restrict`, `merge`), `Okf.validateAt`,
   and `Okf.validate`, which reads `Clock.now`. Verify with tests for:
   - "Report typed findings"
@@ -41,22 +41,23 @@ one reviewable slice, and each is green on its own. Unless a task says otherwise
   - "Configure severities and disabled rules"
   - "Summarize, restrict and merge reports"
   - "Take the time from the clock effect", using `Clock.withTimeControl`
-- [ ] 2.2 Add the `Profile` trait with the hook timing of VAL-3. Add `ProfileFailure`, the `profileFailures` field
+- [x] 2.2 Add the `Profile` trait with the hook timing of VAL-3. Add `ProfileFailure`, the `profileFailures` field
   (defaulted) on `Bundle`, and `Bundle.load(slug, files, assetPaths, profiles)`, leaving `Bundle.parse` unchanged. Add
   `profile-invalid`, `profile-conflict` and `rule-failed`. Verify with tests for every scenario under "Isolate failing
   rules and profiles" (including "Asset classifier throws while loading") and "Compose profiles". Add a test that the
   old `Bundle.parse` call sites compile unchanged.
-- [ ] 2.3 Add `RuleSets.okfV03Conformance`, with `frontmatter-invalid` reading the bundles' invalid documents. Verify
+- [x] 2.3 Add `RuleSets.okfV03Conformance`, with `frontmatter-invalid` reading the bundles' invalid documents. Verify
   with tests for:
   - each scenario under "Ship OKF v0.3 conformance rules", one per rule name, including "Malformed frontmatter next
     to valid concepts"
   - each tolerated case: missing `type`, unknown key, unknown type, broken link, and a missing `index.md`
   - "Prose-only root index" under "Match mission-control's conformance scope"
-- [ ] 2.4 Add `RuleSets.advisory` with the 21 rule names and default severities from the spec. `citation-unresolved`
-  reads `Concept.citations`, and `path-field-v02-fallback` reads the `RootFallback` marker on edges. Verify with one
+- [x] 2.4 Add `RuleSets.advisory` with the 21 rule names and default severities from the spec. `citation-unresolved`
+  reads `Concept.citations`, and `path-field-v02-fallback` uses the resolver
+  that the graph uses. Verify with one
   test per rule name that triggers it and one that does not, and with each scenario under "Ship advisory document
   rules", "Ship advisory link and source rules" and "Ship advisory bundle rules".
-- [ ] 2.5 Add to the module README:
+- [x] 2.5 Add to the module README:
   - the VAL-4 differences table, including the §8 gap
   - the profile hook timing table
   - a short usage example: parse, place, validate, read the report
@@ -66,8 +67,9 @@ one reviewable slice, and each is green on its own. Unless a task says otherwise
 
 ## 3. Rule packs and layers (PACK-1, PACK-2, PACK-3)
 
-- [ ] 3.1 Add `RulePack.parse`, `PackError` and `PackProblem`. Use a strict reader over Kyo's positioned YAML nodes
-  (`Yaml.parse` marks, or `Yaml.cst` spans), with the line taken from the key at fault. Verify with tests for:
+- [ ] 3.1 Add `RulePack.parse`, `PackError` and `PackProblem`. Use a strict reader over Kyo's `Yaml.parse`
+  nodes. The line is that of the key at fault: from the marks for block mappings, and from an internal locator inside
+  flow collections, where the RC7 marks are wrong. Verify with tests for:
   - "Parse rule packs", including "Unknown key in a multiline flow mapping"
   - "Check rule names in packs", where a duplicate name reports the second definition's line
   - "Default rule severity" and "Exactly one check per rule"

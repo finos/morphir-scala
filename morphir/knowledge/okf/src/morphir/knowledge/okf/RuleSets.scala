@@ -36,6 +36,8 @@ object RuleSets:
    *   - `link-broken`: nothing in the [[Knowledge]] is at the destination of a link.
    *   - `link-escapes-bundle`: a destination that starts with `/` leaves the bundle. A relative one is allowed to.
    *   - `path-field-v02-fallback`: a path field resolves only from the bundle root (§12.1).
+   *   - `citation-unresolved`: the label of a footnote is not the `id` of a `sources` entry (§5.1). A footnote that is
+   *     only a note gives this too; turn the rule off for a bundle that uses them.
    *   - `source-incomplete`: a `sources` entry has no `resource` (§5.1).
    *   - `source-duplicate-id`: two `sources` entries have the same `id`.
    *

@@ -11,6 +11,7 @@ private[okf] object LinkRules:
     warning("link-broken")(linkBroken),
     warning("link-escapes-bundle")(linkEscapesBundle),
     warning("path-field-v02-fallback")(pathFieldFallback),
+    warning("citation-unresolved")(citationUnresolved),
     warning("source-incomplete")(sourceIncomplete),
     warning("source-duplicate-id")(sourceDuplicateId)
   )
@@ -50,6 +51,12 @@ private[okf] object LinkRules:
           case _ => Chunk.empty
       )
     }
+
+  private def citationUnresolved: Checks.Check = concepts((key, concept) =>
+    concept.citations.filter(_.source.isEmpty).distinctBy(_.label).map(citation =>
+      Issue.at(key, s"footnote `[^${citation.label}]` has no `sources` entry with that `id`", citation.line)
+    )
+  )
 
   private def sourceIncomplete: Checks.Check = concepts((key, concept) =>
     concept.warnings.collect { case OkfWarning.SourceWithoutResource(index) =>

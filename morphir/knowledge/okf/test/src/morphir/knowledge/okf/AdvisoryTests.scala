@@ -40,6 +40,7 @@ class AdvisoryTests extends Test[Any]:
           "link-broken",
           "link-escapes-bundle",
           "path-field-v02-fallback",
+          "citation-unresolved",
           "source-incomplete",
           "source-duplicate-id",
           "concept-not-indexed",
@@ -309,6 +310,23 @@ class AdvisoryTests extends Test[Any]:
       assert(check("path-field-v02-fallback")(files("0.2", "gone.md")*).isEmpty)
       assert(check("path-field-v02-fallback")(files("0.3", "metrics/new.md")*).isEmpty)
     }
+  }
+
+  "citation-unresolved" - {
+    val sourced = "type: T\nsources: [{ id: q3, resource: a }]"
+
+    "reports a footnote that names no source once, on the line of its first reference" in
+      assert(
+        check("citation-unresolved")("a.md" ->
+          concept("type: T", "First.\n\nUp[^q3].\n\nAgain[^q3].\n\n[^q3]: Report.")) ==
+          List(("/a.md", Present(7), "footnote `[^q3]` has no `sources` entry with that `id`"))
+      )
+    "compares the letter case" in
+      assert(paths("citation-unresolved")("a.md" -> concept(sourced, "Up[^Q3].\n\n[^q3]: Report.")) == List("/a.md"))
+    "accepts a footnote that names a source" in
+      assert(check("citation-unresolved")("a.md" -> concept(sourced, "Up[^q3].\n\n[^q3]: Report.")).isEmpty)
+    "accepts a label without a footnote definition, which is text" in
+      assert(check("citation-unresolved")("a.md" -> concept("type: T", "Up[^q4].")).isEmpty)
   }
 
   "source-incomplete" - {

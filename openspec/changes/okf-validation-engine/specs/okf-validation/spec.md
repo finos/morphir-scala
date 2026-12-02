@@ -166,7 +166,7 @@ For bundles, the advisory rule set SHALL hold `concept-not-indexed`, `index-desc
 `okf-version-unknown`, `log-not-newest-first` and `stray-markdown`.
 
 #### Scenario: Concept not in its index
-- **WHEN** a directory has an `index.md` that does not list `orders.md` in that directory
+- **WHEN** a bundle has an `index.md`, and no index of the bundle lists `orders.md`
 - **THEN** the advisory rule set reports a `concept-not-indexed` finding for `orders.md`
 
 #### Scenario: Version the library does not know
