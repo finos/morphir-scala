@@ -279,14 +279,15 @@ path set.</p>
 knowledge format, and would have to change whenever OKF does.</p>
 <p>Citations (§5.1) come from the parsed body. One occurrence view serves the library and the later validation
 rules:</p>
-<pre><code class="language-scala">final case class Citation(label: String, line: Int, source: Maybe[SourceRef]) derives CanEqual
+<pre><code class="language-scala">final case class Citation(label: String, line: Maybe[Int], source: Maybe[SourceRef]) derives CanEqual
 // Concept.citations: Chunk[Citation]      every footnote reference, in source order
 // Concept.citedSources: Chunk[SourceRef]  distinct matched sources, in order of first reference
 </code></pre>
 <p><code>label</code> is the reference as written. It is matched to the first <code>sources[].id</code> that is equal
 to it exactly, case-sensitively, as mission-control does. The Markdown label normalization is not used here, because
 it would merge distinct source ids such as <code>Q3</code> and <code>q3</code>. A citation without a source is an
-ordinary footnote. The <code>citation-unresolved</code> rule in <code>okf-validation-engine</code> reads its line from
+ordinary footnote. The line is absent only for a body that was built by hand, whose nodes have no spans. The
+<code>citation-unresolved</code> rule in <code>okf-validation-engine</code> reads its line from
 this view.</p>
 
 <h3 id="md-1">MD-1. Footnotes branch at block parse and inline parse</h3>

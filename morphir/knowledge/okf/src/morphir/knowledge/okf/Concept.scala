@@ -1,7 +1,7 @@
 package morphir.knowledge.okf
 
 import kyo.*
-import morphir.langkit.markdown.{MD, MdNode, MdProfile, YamlDocText}
+import morphir.langkit.markdown.{MD, MdNode, YamlDocText}
 
 /**
  * One markdown file inside an OKF bundle: frontmatter plus a parsed body (OKF v0.3 §4).
@@ -36,6 +36,20 @@ final case class Concept(
   /** The line of the file, counted from 1 and frontmatter included, that holds the character at `offset`. */
   def lineOf(offset: Int): Int = lines.lineOf(offset)
 
+  /** Every footnote reference in the body, in source order, with the source it cites (§5.1). */
+  def citations: Chunk[Citation] =
+    def referencesIn(node: MdNode): Chunk[MdNode.FootnoteReference] =
+      node match
+        case reference: MdNode.FootnoteReference => Chunk(reference)
+        case other                               => other.childNodes.flatMap(referencesIn)
+    referencesIn(body).map { reference =>
+      val source = Maybe.fromOption(frontmatter.sources.find(_.id.contains(reference.label)))
+      Citation(reference.label, reference.span.map(span => lineOf(span.start)), source)
+    }
+
+  /** The sources that the body cites, each once, in order of first reference. */
+  def citedSources: Chunk[SourceRef] = citations.flatMap(_.source.toChunk).distinct
+
   /** The text between the frontmatter fences, so that a writer can keep the values that it does not change (§4). */
   def frontmatterText: Maybe[YamlDocText] =
     body.frontmatter.map { case MdNode.FrontMatter.Yaml(value, _) => value }
@@ -43,14 +57,12 @@ final case class Concept(
 object Concept:
 
   /**
-   * OKF documents carry a leading YAML fence, so the parse that reads them recognizes one.
+   * Reads one document in the OKF dialect, [[Okf.markdownProfile]].
    *
-   * Where the fence ends is a syntax question, and the parser answers it: okf reads `Root.frontmatter` and decodes the
-   * raw value it finds there. Owning the split here duplicated a parsing concern and left every body span measured from
-   * a stripped string rather than from the file.
+   * Where the frontmatter fence ends is a syntax question, and the Markdown parser answers it: okf decodes the raw
+   * value it finds in `Root.frontmatter`. Owning the split here duplicated a parsing concern and left every body span
+   * measured from a stripped string rather than from the file.
    */
-  private val profile: MdProfile = MdProfile.commonmark.withYamlFrontmatter
-
   def parse(path: String, source: String): Result[OkfError, Concept] =
     markdown(source).flatMap { document =>
       document.frontmatter match
@@ -79,7 +91,7 @@ object Concept:
     }
 
   private def markdown(source: String): Result[OkfError, MdNode.Root] =
-    MD.parser.parse(source)(using profile) match
+    MD.parser.parse(source)(using Okf.markdownProfile) match
       case Result.Success(doc) => Result.succeed(doc)
       case Result.Failure(err) => Result.fail(OkfError.Markdown(err))
       case Result.Panic(err)   => Result.Panic(err)

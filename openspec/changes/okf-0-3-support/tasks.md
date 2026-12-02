@@ -27,10 +27,11 @@ Commands:
   today's parse.
 - [x] 1.4 Inline parse (MD-1): on both AST paths (`Parser` and `Lower`), collect a map from each normalized footnote
   label to the definition's label. In `InlineParser`, resolve `[^label]` against it in cmark-gfm's bracket order:
-  inline link, then reference link (full, collapsed or shortcut), then footnote. Store the label as written and the definition's label on the node. An unmatched label falls through to the existing bracket handling.
-  Verify with tests for every scenario under "Resolve footnote references" and "Links take precedence over footnote
-  references", plus a reference inside link text and a definition inside a list item and a block quote. Verify that the `Parser`-versus-`Lower` agreement tests pass on
-  footnote inputs.
+  inline link, then reference link (full, collapsed or shortcut), then footnote. Store the label as written and the
+  definition's label on the node. An unmatched label falls through to the existing bracket handling. Verify with tests
+  for every scenario under "Resolve footnote references" and "Links take precedence over footnote references", plus a
+  reference inside link text and a definition inside a list item and a block quote. Verify that the
+  `Parser`-versus-`Lower` agreement tests pass on footnote inputs.
 - [x] 1.5 Round trip: extend `Cst.print` and the tiling check, and write definitions and references in `MdWriter`.
   Verify with tests for both scenarios under "Round-trip footnote source", over every footnote input in the suite.
 - [x] 1.6 Fold and algebra (MD-3): add `footnoteReference`, `footnoteItem` and `footnotes` to `Compiler`, and the
@@ -93,10 +94,10 @@ Commands:
   example as one end-to-end test.
 - [x] 3.2 Update `GithubIngest` for the new `Concept` and `Frontmatter` shapes. Verify that `GithubIngestTests` pass and
   that `./mill morphir.knowledge.okf.__.compile` succeeds on every platform.
-- [ ] 3.3 Add `Okf.markdownProfile` (needs group 1), make `Concept.parse` use it, and add `Citation`,
+- [x] 3.3 Add `Okf.markdownProfile` (needs group 1), make `Concept.parse` use it, and add `Citation`,
   `Concept.citations` and `Concept.citedSources`. Verify with tests for every scenario under "Parse concept bodies in
   the OKF dialect" and "Expose citations".
-- [ ] 3.4 Add a `CHANGELOG.md` `### Changed` entry under the topmost undated heading. Give each source-incompatible
+- [x] 3.4 Add a `CHANGELOG.md` `### Changed` entry under the topmost undated heading. Give each source-incompatible
   change and its replacement:
   - `Bundle.okfVersion` moves to `Bundle.metadata.okfVersion`
   - `Bundle.index` becomes a `Maybe`

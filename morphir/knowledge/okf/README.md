@@ -1,9 +1,9 @@
 # morphir-knowledge-okf
 
 A published library that reads [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format)
-bundles as a v0.3 consumer. `Concept.parse` reads a whole document through `morphir-langkit-markdown` under a profile
-that recognizes YAML frontmatter, then decodes the raw block the parser hands back; okf owns the decoding, not the
-split. `Bundle.parse` loads an in-memory map of bundle-relative paths. GitHub ingest maps issues, pull requests, and
+bundles as a v0.3 consumer. `Concept.parse` reads a whole document through `morphir-langkit-markdown` under
+`Okf.markdownProfile`, the dialect of OKF §4.2: CommonMark, GFM tables, footnotes and a YAML frontmatter fence. It then
+decodes the raw block the parser hands back; okf owns the decoding, not the split. `Bundle.parse` loads an in-memory map of bundle-relative paths. GitHub ingest maps issues, pull requests, and
 discussions from `morphir-connector-github` onto concepts.
 
 `Bundle.parse` sorts the files by the rules of OKF §3:
@@ -23,6 +23,9 @@ Frontmatter is read leniently, as §11.2 requires. A null, an empty string and a
 a list with one item. `Frontmatter.extensions` holds every top-level key that the library does not model, and
 `Concept.warnings` lists the values that do not have the shape OKF defines. `Bundle.resolve` resolves a path field such
 as `superseded_by`.
+
+A footnote whose label is the `id` of a `sources` entry cites that source (§5.1). `Concept.citations` lists every
+footnote reference with its line and the source it names, and `Concept.citedSources` lists each cited source once.
 
 The kb skill (`.claude/skills/kb`) does not use this library. It has its own SnakeYAML-backed model. This module decodes
 frontmatter with Kyo's `kyo-schema` and `kyo-schema-yaml`.

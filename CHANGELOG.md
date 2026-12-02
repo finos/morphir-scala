@@ -15,6 +15,8 @@ a release.
   The AST has `MdNode.FootnoteDefinition` and `MdNode.FootnoteReference`, the CST has the matching nodes, and the `dsl`
   has `footnote` and `footnoteRef`. The ScalaTags writer renders footnotes as cmark-gfm does, and passes its 3 footnote
   examples. The kyo-ui writer renders the same structure.
+- `morphir-knowledge-okf` has `Concept.citations` and `Concept.citedSources`, which pair each footnote in a concept with
+  the `sources` entry that it names.
 
 ### Changed
 - **Breaking (source):** `Compiler` in `morphir-langkit-markdown` has three new abstract methods, `footnoteReference`,
@@ -32,7 +34,8 @@ a release.
 - `morphir-knowledge-okf` reads bundles as an Open Knowledge Format v0.3 consumer. A bundle needs no root `index.md` and
   no `okf_version`. One unreadable document no longer fails `Bundle.parse`. Frontmatter values are read leniently: a
   null, an empty string and an empty list are absent, one item is a list with one item, and unknown top-level keys are
-  kept in `Frontmatter.extensions`. `Concept.warnings` lists the values that do not have the defined shape.
+  kept in `Frontmatter.extensions`. Concept bodies are parsed with `Okf.markdownProfile`, so GFM tables and footnotes
+  are nodes and no longer text. `Concept.warnings` lists the values that do not have the defined shape.
   `OkfPath.resolve` and `Bundle.resolve` resolve a path field such as `superseded_by`. `Concept.lineOf` gives the line
   of a span. These changes are source-incompatible:
   - `Bundle.okfVersion` moves to `Bundle.metadata.okfVersion`, and is now a `Maybe[String]`.
@@ -47,6 +50,11 @@ a release.
     the text. `Concept.effectiveStatus`, `isCurrent` and `isStale(now)` apply the rules for absent and malformed values.
   - `Frontmatter` has new fields between the old ones, so construct it with named arguments. It no longer derives
     `Schema`; use `Frontmatter.parse`.
+
+### Fixed
+- The Markdown parser in `morphir-langkit-markdown` no longer throws on a heading behind a tab in a block quote or a
+  list item, or on a link destination that ends at a backslash at the end of the text.
+- `kb check` in the kb skill runs its checks again. It exited with 0 and checked nothing.
 
 ## [0.5.0-M13] - 2026-10-31
 
