@@ -1,5 +1,12 @@
 # Log
 
+## 2026-12-01
+
+* **Update**: Moved the bundle to OKF v0.3. [0025](/0025-electron-appkit.md),
+  [0028](/0028-remove-or-absorb-morphir-toolkit.md), [0030](/0030-morphir-desktop-electron-app.md) and
+  [0031](/0031-publish-the-morphir-desktop-application.md) now name their successor by path and carry
+  `status: deprecated`, because OKF consumers read `superseded_by` only in that form.
+
 ## 2026-10-31
 
 * **Update**: Released [0042](/0042-deprecate-the-classic-zio-based-morphir-library.md) in 0.5.0-M12 and

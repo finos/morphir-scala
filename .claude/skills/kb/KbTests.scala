@@ -356,6 +356,109 @@ class KbIntentSpec extends Test[Any]:
     }
   }
 
+  "superseding" - {
+    /** An intent bundle holding 0001 "Old" and 0002 "New", with `extra` set on 0001. */
+    def oldAndNew(extra: (String, String)*): (Kb, Bundle, Intent) < (Sync & Abort[Throwable]) =
+      for
+        (kbRoot, _, b0, i) <- withOneIntent("Old", IntentKind.Feature)
+        _ <- KbIntentEdit.create(b0, "New", "Something else.", IntentKind.Feature, false, None, Nil, today)
+        _ <- KbIntentEdit.setKeys(i.doc.file, extra.map((k, v) => k -> Some(v)))
+        kb <- KbStore.load(kbRoot)
+        b = KbIntent.findBundle(kb).get
+      yield (kb, b, KbIntent.find(b, "0001").get)
+
+    def supersessionFindings(extra: (String, String)*): Seq[Finding] < (Sync & Abort[Throwable]) =
+      oldAndNew(extra*).map((kb, b, _) =>
+        KbIntent.check(kb, b, today).filter(f => f.check.contains("supersede")).filter(_.path.contains("0001-old"))
+      )
+
+    "writes the successor's path and status: deprecated" in {
+      Path.run {
+        for
+          (_, b, i) <- oldAndNew()
+          kb0 <- KbStore.load(Path(b.root.parts.dropRight(2)*))
+          res <- KbIntentEdit.transition(kb0, b, i, KbIntentEdit.Transition(IntentState.Superseded, supersededBy = Some("0002")), today)
+          text <- i.doc.file.read
+          kb <- KbStore.load(kb0.root)
+        yield
+          assert(res.isRight, s"got $res")
+          assert(text.contains("\nstatus: deprecated\n") && text.contains("\nsuperseded_by: /0002-new.md\n"), text)
+          val findings = KbIntent.check(kb, KbIntent.findBundle(kb).get, today)
+          assert(!findings.exists(_.severity == Severity.Error), s"got ${findings.map(_.check)}")
+      }
+    }
+    "takes both keys away again when the intent is revived" in {
+      Path.run {
+        for
+          (kb, b, i) <- oldAndNew("state" -> "Superseded", "status" -> "deprecated", "superseded_by" -> "/0002-new.md")
+          _ <- KbIntentEdit.transition(kb, b, i, KbIntentEdit.Transition(IntentState.Backlog), today)
+          text <- i.doc.file.read
+        yield assert(!text.contains("status:") && !text.contains("superseded_by:"), text)
+      }
+    }
+    "refuses an id that two intents share, because it writes one file's path" in {
+      Path.run {
+        for
+          (kb0, b0, i) <- oldAndNew()
+          _ <- (b0.root / "0002-other.md").write("---\ntype: Intent\ntitle: Other\n---\n")
+          kb <- KbStore.load(kb0.root)
+          b = KbIntent.findBundle(kb).get
+          byId <- KbIntentEdit.transition(kb, b, i, KbIntentEdit.Transition(IntentState.Superseded, supersededBy = Some("0002")), today)
+          bySlug <- KbIntentEdit.transition(kb, b, i, KbIntentEdit.Transition(IntentState.Superseded, supersededBy = Some("0002-other")), today)
+          text <- i.doc.file.read
+        yield
+          assert(byId.left.exists(e => e.contains("0002-new") && e.contains("0002-other")), s"got $byId")
+          assert(bySlug.isRight && text.contains("superseded_by: /0002-other.md"), s"got $bySlug")
+      }
+    }
+    "accepts a path to the successor, bundle-rooted or relative" in {
+      for
+        rooted <- supersessionFindings("state" -> "Superseded", "status" -> "deprecated", "superseded_by" -> "/0002-new.md")
+        relative <- supersessionFindings("state" -> "Superseded", "status" -> "deprecated", "superseded_by" -> "0002-new.md")
+      yield assert(rooted.isEmpty && relative.isEmpty, s"got $rooted and $relative")
+    }
+    "requires status: deprecated, in any state" in {
+      for
+        superseded <- supersessionFindings("state" -> "Superseded", "superseded_by" -> "/0002-new.md")
+        backlog <- supersessionFindings("superseded_by" -> "/0002-new.md")
+      yield Seq(superseded, backlog).foreach { found =>
+        assert(found.map(f => f.check -> f.severity) == Seq("superseded-by-not-deprecated" -> Severity.Error), s"got $found")
+        assert(found.head.message.contains("OKF consumers read `superseded_by` only with `status: deprecated`"))
+      }
+    }
+    "rejects a path that names no intent" in {
+      Kyo.foreachDiscard(Chunk("/0099-missing.md", "/index.md", "https://example.com/0002-new.md")) { path =>
+        supersessionFindings("state" -> "Superseded", "status" -> "deprecated", "superseded_by" -> path).map { found =>
+          assert(found.map(f => f.check -> f.severity) == Seq("intent-superseded-unknown" -> Severity.Error), s"for $path, got $found")
+        }
+      }
+    }
+    "accepts a legacy id, quoted or not, with a warning that gives the path" in {
+      Kyo.foreachDiscard(Chunk("0002", "\"0002\"", "2")) { id =>
+        supersessionFindings("state" -> "Superseded", "status" -> "deprecated", "superseded_by" -> id).map { found =>
+          assert(found.map(f => f.check -> f.severity) == Seq("superseded-by-id" -> Severity.Warn), s"for $id, got $found")
+          assert(found.head.message.contains("superseded_by: /0002-new.md"), found.head.message)
+        }
+      }
+    }
+    "still checks a legacy id against the records" in {
+      for found <- supersessionFindings("state" -> "Superseded", "status" -> "deprecated", "superseded_by" -> "0099")
+      yield assert(found.map(_.check) == Seq("intent-superseded-unknown"), s"got $found")
+    }
+    "regression: an unquoted id with only octal digits names its own record" in {
+      // 0010 is octal 8. Read that way it named record 0008, or nothing.
+      Path.run {
+        for
+          (kb0, b0, i) <- oldAndNew("state" -> "Superseded", "status" -> "deprecated", "superseded_by" -> "0010")
+          _ <- (b0.root / "0010-ten.md").write("---\ntype: Intent\ntitle: Ten\n---\n")
+          _ <- (b0.root / "0008-eight.md").write("---\ntype: Intent\ntitle: Eight\n---\n")
+          kb <- KbStore.load(kb0.root)
+          found = KbIntent.check(kb, KbIntent.findBundle(kb).get, today).filter(_.check == "superseded-by-id")
+        yield assert(found.size == 1 && found.head.message.contains("/0010-ten.md"), s"got $found")
+      }
+    }
+  }
+
   "check" - {
     "reports a released intent with no capability" in {
       for
@@ -1447,7 +1550,7 @@ class KbDecisionSpec extends Test[Any]:
         kb0 <- KbStore.load(kbRoot)
         b0 = kb0.bundle("demo").get
         _ <- record(b0, "0001-orphaned", "Orphaned", "Superseded")
-        _ <- record(b0, "0002-dangling", "Dangling", "Superseded", "superseded_by: \"0099\"\n")
+        _ <- record(b0, "0002-dangling", "Dangling", "Superseded", "status: deprecated\nsuperseded_by: 0099-gone.md\n")
         kb <- KbStore.load(kbRoot)
       yield
         val findings = KbDecision.findings(kb)
@@ -1476,7 +1579,7 @@ class KbDecisionSpec extends Test[Any]:
         kbRoot <- fixture(withIntent = false)
         kb0 <- KbStore.load(kbRoot)
         b0 = kb0.bundle("demo").get
-        _ <- record(b0, "0001-old", "Old", "Superseded", "superseded_by: \"0002\"\n")
+        _ <- record(b0, "0001-old", "Old", "Superseded", "status: deprecated\nsuperseded_by: /decisions/0002-new.md\n")
         _ <- record(b0, "0002-new", "New", "Accepted")
         kb <- KbStore.load(kbRoot)
       yield
@@ -1491,7 +1594,7 @@ class KbDecisionSpec extends Test[Any]:
         kbRoot <- fixture(withIntent = false)
         kb0 <- KbStore.load(kbRoot)
         b0 = kb0.bundle("demo").get
-        _ <- record(b0, "0001-old", "Old", "Superseded", "superseded_by: \"0002\"\n")
+        _ <- record(b0, "0001-old", "Old", "Superseded", "status: deprecated\nsuperseded_by: /decisions/0002-new.md\n")
         _ <- record(b0, "0002-new", "New", "Accepted", "supersedes: [1]\n")
         kb <- KbStore.load(kbRoot)
       yield
@@ -1501,12 +1604,28 @@ class KbDecisionSpec extends Test[Any]:
         assert(findings.isEmpty, s"expected none, got ${findings.map(_.check)}")
     }
 
+    "resolves a path relative to the record, and a legacy id with a warning" in {
+      for
+        kbRoot <- fixture(withIntent = false)
+        kb0 <- KbStore.load(kbRoot)
+        b0 = kb0.bundle("demo").get
+        _ <- record(b0, "0001-old", "Old", "Superseded", "status: deprecated\nsuperseded_by: 0003-new.md\n")
+        _ <- record(b0, "0002-older", "Older", "Superseded", "superseded_by: \"0003\"\n")
+        _ <- record(b0, "0003-new", "New", "Accepted", "supersedes: [\"0001\", \"0002\"]\n")
+        kb <- KbStore.load(kbRoot)
+      yield
+        val findings = KbDecision.findings(kb)
+        assert(findings.map(_.check).toSet == Set("superseded-by-id", "superseded-by-not-deprecated"), s"got $findings")
+        assert(findings.forall(_.path.endsWith("0002-older.md")), s"got $findings")
+        assert(findings.exists(_.message.contains("superseded_by: /decisions/0003-new.md")))
+    }
+
     "is silent when both sides agree" in {
       for
         kbRoot <- fixture(withIntent = false)
         kb0 <- KbStore.load(kbRoot)
         b0 = kb0.bundle("demo").get
-        _ <- record(b0, "0001-old", "Old", "Superseded", "superseded_by: \"0002\"\n")
+        _ <- record(b0, "0001-old", "Old", "Superseded", "status: deprecated\nsuperseded_by: /decisions/0002-new.md\n")
         _ <- record(b0, "0002-new", "New", "Accepted", "supersedes: [\"0001\"]\n")
         kb <- KbStore.load(kbRoot)
       yield

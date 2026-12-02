@@ -1,5 +1,5 @@
 ---
-okf_version: "0.2"
+okf_version: "0.3"
 title: "Morphir IR v4 (Draft)"
 description: "The draft specification for Morphir IR format version 4 — not yet active and subject to change."
 ---

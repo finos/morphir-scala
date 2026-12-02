@@ -1,5 +1,5 @@
 ---
-okf_version: "0.2"
+okf_version: "0.3"
 title: "Morphir IR v3 (Current)"
 description: "The Morphir Intermediate Representation at format version 3 — the current, active IR format."
 ---

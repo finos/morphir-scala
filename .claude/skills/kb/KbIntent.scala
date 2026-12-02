@@ -103,7 +103,8 @@ case class Intent(doc: Doc):
   def stateSince: Option[LocalDate] = date("state_since")
   def issue: Option[String] = fm.str("issue")
   def capability: Option[String] = fm.str("capability")
-  def supersededBy: Option[String] = fm.str("superseded_by")
+  /** As written: a path to the successor, or a legacy id. [[KbIntent.supersession]] resolves it. */
+  def supersededBy: Option[String] = fm.supersededBy
   def reason: Option[String] = fm.str("reason")
   def artifacts: List[String] = fm.strList("artifacts")
 
@@ -136,9 +137,14 @@ object KbIntent:
     val used = intents(b).flatMap(_.id.toIntOption)
     f"${(used.maxOption.getOrElse(0) + 1)}%04d"
 
-  def find(b: Bundle, idOrSlug: String): Option[Intent] =
+  def find(b: Bundle, idOrSlug: String): Option[Intent] = findAll(b, idOrSlug).headOption
+
+  /** Every intent an id or slug could mean. Two branches can each take the next id, so an id can name two records. */
+  def findAll(b: Bundle, idOrSlug: String): Seq[Intent] =
     val needle = idOrSlug.trim
-    intents(b).find(i => i.id == needle || i.slug == needle || i.id == f"${needle.toIntOption.getOrElse(-1)}%04d")
+    intents(b).filter(i => i.id == needle || i.slug == needle || i.id == f"${needle.toIntOption.getOrElse(-1)}%04d")
+
+  def supersession(b: Bundle): Supersession[Intent] = Supersession(intents(b), _.doc, _.id)
 
   // -------------------------------------------------------------------- check
 
@@ -147,9 +153,8 @@ object KbIntent:
     */
   def check(kb: Kb, b: Bundle, today: LocalDate): Seq[Finding] =
     val cfg = config(b)
-    val all = intents(b)
-    val byId = all.map(i => i.id -> i).toMap
-    all.flatMap(checkOne(kb, b, cfg, byId, _, today)) ++ checkBundle(kb, b, cfg)
+    val successors = supersession(b)
+    intents(b).flatMap(checkOne(kb, cfg, successors, _, today)) ++ checkBundle(kb, b, cfg)
 
   private def checkBundle(kb: Kb, b: Bundle, cfg: IntentConfig): Seq[Finding] =
     val where = kb.rel(b.index.file)
@@ -168,9 +173,8 @@ object KbIntent:
 
   private def checkOne(
       kb: Kb,
-      b: Bundle,
       cfg: IntentConfig,
-      byId: Map[String, Intent],
+      successors: Supersession[Intent],
       i: Intent,
       today: LocalDate
   ): Seq[Finding] =
@@ -223,14 +227,14 @@ object KbIntent:
             Some("a cancellation without a reason is worthless six months on"))
         ).toSeq
       case IntentState.Superseded =>
-        i.supersededBy match
-          case None =>
-            Seq(err("intent-superseded-no-successor", "Superseded intent has no `superseded_by`"))
-          case Some(succ) if !byId.contains(f"${succ.trim.toIntOption.getOrElse(-1)}%04d") && !byId.contains(succ.trim) =>
-            Seq(err("intent-superseded-unknown", s"`superseded_by: $succ` names no intent in this bundle"))
-          case _ => Nil
+        Option.when(i.supersededBy.isEmpty)(
+          err("intent-superseded-no-successor", "Superseded intent has no `superseded_by`",
+            Some("kb intent supersede <id> --by <successor-id>"))
+        ).toSeq
       case _ => Nil
     }
+
+    val supersession = successors.findings(where, i, "intent-superseded-unknown", "intent")
 
     val staleness = for
       st <- i.state.toSeq if st.isActive
@@ -242,7 +246,7 @@ object KbIntent:
       warn("intent-artifact-not-purl", s"artifact `$a` is not a Package URL", Some("expected pkg:type/namespace/name@version"))
     }
 
-    shape ++ obligations ++ staleness ++ purl
+    shape ++ obligations ++ supersession ++ staleness ++ purl
 
   /** None when the reference resolves; Some(message) when it does not. */
   def resolveRef(kb: Kb, ref: DocRef): Option[String] =

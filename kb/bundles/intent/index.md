@@ -1,5 +1,5 @@
 ---
-okf_version: "0.2"
+okf_version: "0.3"
 title: Intent
 description: "Work this project means to do, is doing, or has done — with the reasoning behind it."
 intent: true

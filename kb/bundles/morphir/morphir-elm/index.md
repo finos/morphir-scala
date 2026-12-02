@@ -1,5 +1,5 @@
 ---
-okf_version: "0.2"
+okf_version: "0.3"
 title: "morphir-elm"
 description: "The Elm implementation of Morphir — the reference producer and consumer of IR format version 3."
 ---

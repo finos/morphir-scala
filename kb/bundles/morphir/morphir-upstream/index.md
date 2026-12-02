@@ -1,5 +1,5 @@
 ---
-okf_version: "0.2"
+okf_version: "0.3"
 title: Morphir Upstream Sources
 description: "The IR specification, design and schema files mirrored from finos/morphir, worked on here and synced back."
 sync: true
