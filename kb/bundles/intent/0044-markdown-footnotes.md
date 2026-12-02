@@ -59,8 +59,8 @@ the earliest stage whose output tree can record the decision.
 - Inline parsing recognizes a reference, because only that stage has the set of definitions. `[^label]` with no matching
   definition stays text.
 
-An inline link or a full reference link wins over a footnote reference. `[^note](/target)` is a link. This is the order
-that cmark-gfm uses.
+An inline link or a reference link of any form wins over a footnote reference. `[^note](/target)` is a link. This is the
+order that cmark-gfm uses.
 
 ### Trees and writers
 
