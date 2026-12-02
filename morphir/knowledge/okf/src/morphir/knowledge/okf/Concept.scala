@@ -39,12 +39,12 @@ object Concept:
 
   def parse(path: String, source: String): Result[OkfError, Concept] =
     markdown(source).flatMap { document =>
-      val kind = DocKind.of(path)
       document.frontmatter match
         case Absent =>
-          Result.succeed(Concept(path, Frontmatter.empty, document, kind, hasFrontmatterBlock = false))
+          Result.succeed(Concept(path, Frontmatter.empty, document, DocKind.classify(path, Frontmatter.empty)))
         case Present(MdNode.FrontMatter.Yaml(value, _)) =>
           frontmatter(path, value.unwrap).map { decoded =>
+            val kind = DocKind.classify(path, decoded.frontmatter)
             Concept(path, decoded.frontmatter, document, kind, hasFrontmatterBlock = true, decoded.warnings)
           }
     }

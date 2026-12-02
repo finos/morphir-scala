@@ -14,6 +14,7 @@ private[okf] final case class FrontmatterFields(
     @rename("superseded_by") supersededBy: Maybe[String] = Absent,
     @rename("stale_after") staleAfter: Maybe[String] = Absent,
     @rename("okf_version") okfVersion: Maybe[String] = Absent,
+    license: Maybe[String] = Absent,
     tags: Chunk[String] = Chunk.empty,
     sources: Chunk[SourceRef] = Chunk.empty
 ) derives CanEqual, Schema
@@ -68,6 +69,7 @@ private[okf] object FrontmatterReader:
       supersededBy = fields.supersededBy,
       staleAfter = fields.staleAfter.map(StaleAfter.parse),
       okfVersion = fields.okfVersion,
+      license = fields.license,
       tags = fields.tags,
       sources = fields.sources,
       extensions = extensions
@@ -76,7 +78,7 @@ private[okf] object FrontmatterReader:
   private type Read = (value: Maybe[Structure.Value], warnings: Chunk[OkfWarning])
 
   private val TextKeys: Set[String] =
-    Set("type", "title", "description", "resource", "status", "superseded_by", "stale_after", "okf_version")
+    Set("type", "title", "description", "resource", "status", "superseded_by", "stale_after", "okf_version", "license")
 
   private def isModelled(key: String): Boolean = TextKeys.contains(key) || key == "tags" || key == "sources"
 
