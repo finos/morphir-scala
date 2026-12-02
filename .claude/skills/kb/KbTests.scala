@@ -27,6 +27,7 @@ import java.time.LocalDate
 /** Fixtures shared across the suites. Nothing here touches the real knowledge base. */
 object KbFixtures:
   val today: LocalDate = LocalDate.parse("2026-07-28")
+  val now: java.time.Instant = today.atStartOfDay(java.time.ZoneOffset.UTC).toInstant
 
   def scratch(label: String): Path < (Sync & Abort[Throwable]) =
     Sync.defer(Path(java.nio.file.Files.createTempDirectory(s"kb-test-$label-").toAbsolutePath.toString))
@@ -418,8 +419,8 @@ class KbCheckSpec extends Test[Any]:
           _ <- KbScaffold.addConcept(b0, "a.md", "Concept", "A", "First.", Nil, None, Nil, "Orientation", None, today)
           _ <- (b0.root / "a.md").read.map(t => (b0.root / "a.md").write(t + "\nSee [missing](/gone.md).\n"))
           kb <- KbStore.load(kbRoot)
-          strict <- KbCheck.run(kb, None, today)
-          lenient <- KbCheck.run(kb, None, today, allowDangling = true)
+          strict <- KbCheck.run(kb, None, now)
+          lenient <- KbCheck.run(kb, None, now, allowDangling = true)
         yield
           assert(strict.exists(f => f.check == "link-broken" && f.severity == Severity.Error), s"got ${strict.map(_.check)}")
           assert(lenient.exists(f => f.check == "link-broken" && f.severity == Severity.Warn), "downgraded, not suppressed")
@@ -436,7 +437,7 @@ class KbCheckSpec extends Test[Any]:
           b0 = kb0.bundle("demo").get
           _ <- (b0.root / "orphan.md").write("---\ntitle: Orphan\n---\n\nNo type, nobody links to it.\n")
           kb <- KbStore.load(kbRoot)
-          findings <- KbCheck.run(kb, None, today)
+          findings <- KbCheck.run(kb, None, now)
         yield
           assert(findings.exists(_.check == "concept-missing-type"))
           assert(findings.exists(_.check == "concept-not-indexed"))
@@ -462,7 +463,7 @@ class KbCheckSpec extends Test[Any]:
           _ <- (b0.root / "good.md").write(good)
           _ <- (b0.root / "bad.md").write(bad)
           kb <- KbStore.load(kbRoot)
-          findings <- KbCheck.run(kb, None, today)
+          findings <- KbCheck.run(kb, None, now)
         yield
           val figs = findings.filter(_.check.startsWith("figure-"))
           assert(!figs.exists(_.path.endsWith("good.md")), s"good.md must be clean, got ${figs.map(_.check)}")
@@ -485,7 +486,7 @@ class KbCheckSpec extends Test[Any]:
           b0 = kb0.bundle("demo").get
           _ <- (b0.root / "code.md").write(doc)
           kb <- KbStore.load(kbRoot)
-          findings <- KbCheck.run(kb, None, today)
+          findings <- KbCheck.run(kb, None, now)
         yield assert(
           !findings.exists(f => f.check.startsWith("figure-") && f.path.endsWith("code.md")),
           s"code fences must not count as figures, got ${findings.filter(_.check.startsWith("figure-")).map(_.check)}"
@@ -494,11 +495,100 @@ class KbCheckSpec extends Test[Any]:
     }
   }
 
+  "stale_after" - {
+    def checks(staleAfter: String, at: String): Seq[String] =
+      val root = Path("/kb")
+      val text = s"---\ntype: T\ntitle: A\ndescription: B.\nstale_after: $staleAfter\n---\n\nBody.\n"
+      KbCheck
+        .pureDocFindings(Kb(root, Nil, Nil), KbStore.parseDoc(root / "a.md", root, text), java.time.Instant.parse(at))
+        .filter(f => f.check.startsWith("stale-after") && f.severity == Severity.Warn)
+        .map(_.check)
+
+    "a date-only value is the start of that day in UTC, quoted or not" in {
+      assert(checks("2026-10-05", "2026-12-01T00:00:00Z") == Seq("stale-after-passed"))
+      assert(checks("2026-10-05", "2026-10-04T23:59:59Z").isEmpty)
+      assert(checks("\"2026-10-05\"", "2026-10-05T00:00:00Z") == Seq("stale-after-passed"))
+    }
+    "an unquoted date-time without an offset is malformed, and is not read as UTC" in {
+      assert(checks("2026-09-23T10:00:00", "2026-12-01T00:00:00Z") == Seq("stale-after-malformed"))
+    }
+    "passes exactly at the instant it names" in {
+      val value = "\"2026-12-01T15:00:00Z\""
+      assert(checks(value, "2026-12-01T14:59:59Z").isEmpty)
+      assert(checks(value, "2026-12-01T15:00:00Z") == Seq("stale-after-passed"))
+    }
+    "is measured at --now, else at the start of the --date day in UTC, else at the clock" in {
+      val clock = java.time.Instant.parse("2030-01-01T00:00:00Z")
+      val noon = java.time.Instant.parse("2026-12-01T12:00:00Z")
+      assert(KbCheck.resolveNow(Some("2026-12-01T12:00:00Z"), Some("2026-10-05"), clock) == Right(noon))
+      assert(KbCheck.resolveNow(None, Some("2026-12-01"), clock) == Right(java.time.Instant.parse("2026-12-01T00:00:00Z")))
+      assert(KbCheck.resolveNow(None, None, clock) == Right(clock))
+      assert(KbCheck.resolveNow(Some("2026-12-01T12:00:00"), None, clock).isLeft, "an instant needs an offset")
+      assert(KbCheck.resolveNow(None, Some("2026-02-30"), clock).isLeft)
+    }
+    "an offset is applied" in {
+      assert(checks("2026-12-01T15:00:00+02:00", "2026-12-01T12:59:59Z").isEmpty)
+      assert(checks("2026-12-01T15:00:00+02:00", "2026-12-01T13:00:00Z") == Seq("stale-after-passed"))
+    }
+    "forms outside RFC 3339 are malformed" in {
+      Seq("soon", "2026-02-30", "2026-12-01T15:00Z", "\"2026-12-01 15:00:00Z\"", "2026", "[2026-12-01]").foreach { v =>
+        assert(checks(v, "2026-01-01T00:00:00Z") == Seq("stale-after-malformed"), s"for $v")
+      }
+    }
+    "an empty value is the same as an absent key" in {
+      Seq("", "\"\"", "null", "[]").foreach(v => assert(checks(v, "2026-12-01T00:00:00Z").isEmpty, s"for `$v`"))
+    }
+  }
+
+  "files OKF gives no frontmatter, or skips" - {
+    def findingsFor(files: (String, String)*): Seq[Finding] < (Async & Abort[Throwable]) =
+      Path.run {
+        for
+          kbRoot <- fixture(withIntent = false)
+          root = kbRoot / "bundles" / "demo"
+          _ <- (root / "sub").mkDir
+          _ <- Kyo.foreachDiscard(Chunk.from(files)) { (rel, text) =>
+            rel.split('/').foldLeft(root)(_ / _).write(text)
+          }
+          kb <- KbStore.load(kbRoot)
+          findings <- KbCheck.run(kb, None, now)
+        yield findings
+      }
+
+    "a log.md with frontmatter is an error at every level" in {
+      val text = "---\ntitle: Log\n---\n\n# Log\n"
+      for findings <- findingsFor("log.md" -> text, "sub/log.md" -> text)
+      yield
+        val found = findings.filter(_.check == "log-has-frontmatter")
+        assert(found.map(_.path) == Seq("kb/bundles/demo/log.md", "kb/bundles/demo/sub/log.md"), s"got $found")
+        assert(found.forall(_.severity == Severity.Error))
+    }
+    "a log.md without frontmatter is accepted" in {
+      for findings <- findingsFor("sub/log.md" -> "# Log\n")
+      yield assert(!findings.exists(_.path.endsWith("log.md")), s"got $findings")
+    }
+    "a README.md is an error, as repository policy" in {
+      for findings <- findingsFor("README.md" -> "# Read me\n")
+      yield
+        val found = findings.filter(_.check == "readme-in-bundle")
+        assert(found.map(_.severity) == Seq(Severity.Error), s"got $findings")
+        assert(found.head.message.contains("OKF consumers skip it") && found.head.message.contains("repository policy"))
+        assert(found.head.hint.exists(_.contains("index.md")))
+    }
+    "an authored file without frontmatter is an error, as repository policy" in {
+      for findings <- findingsFor("notes.md" -> "# Notes\n")
+      yield
+        val found = findings.filter(_.check == "concept-no-frontmatter")
+        assert(found.map(_.severity) == Seq(Severity.Error), s"got $findings")
+        assert(found.head.message.contains("OKF consumers skip it") && found.head.message.contains("repository policy"))
+    }
+  }
+
   "frontmatter keys" - {
     def unknown(frontmatter: String): Seq[String] =
       val root = Path("/kb")
       val doc = KbStore.parseDoc(root / "bundles" / "demo" / "a.md", root / "bundles" / "demo", s"---\n$frontmatter---\n\nBody.\n")
-      KbCheck.pureDocFindings(Kb(root, Nil, Nil), doc, today).filter(_.check == "frontmatter-unknown-key").map(_.message)
+      KbCheck.pureDocFindings(Kb(root, Nil, Nil), doc, now).filter(_.check == "frontmatter-unknown-key").map(_.message)
 
     "every key OKF v0.3 defines is recognized" in {
       val keys = "type: T\nstatus: deprecated\nsuperseded_by: /new.md\nusage_window: { from: \"2026-06-01\", to: \"2026-06-30\" }\nlicense: Apache-2.0\n"
@@ -511,7 +601,7 @@ class KbCheckSpec extends Test[Any]:
     "any other key is reported at info level, naming OKF v0.3" in {
       val root = Path("/kb")
       val doc = KbStore.parseDoc(root / "a.md", root, "---\ntype: T\nowner: someone\n---\n\nBody.\n")
-      val found = KbCheck.pureDocFindings(Kb(root, Nil, Nil), doc, today).filter(_.check == "frontmatter-unknown-key")
+      val found = KbCheck.pureDocFindings(Kb(root, Nil, Nil), doc, now).filter(_.check == "frontmatter-unknown-key")
       assert(found.map(_.severity) == Seq(Severity.Info), s"got $found")
       assert(found.head.message.contains("`owner`") && found.head.message.contains("neither OKF v0.3 nor this tooling"))
     }
@@ -527,10 +617,10 @@ class KbCheckSpec extends Test[Any]:
           _ <- KbScaffold.addConcept(b0, "a.md", "Concept", "A", "The real description.", Nil, None, Nil, "Orientation", None, today)
           _ <- b0.index.file.read.map(t => b0.index.file.write(t.replace("The real description.", "stale text")))
           kb <- KbStore.load(kbRoot)
-          before <- KbCheck.run(kb, None, today)
+          before <- KbCheck.run(kb, None, now)
           actions <- KbRefresh.refreshMarkdown(kb, addMissing = false, section = "Orientation", dryRun = false)
           kb2 <- KbStore.load(kbRoot)
-          after <- KbCheck.run(kb2, None, today)
+          after <- KbCheck.run(kb2, None, now)
         yield
           assert(before.exists(_.check == "index-description-drift"), "drift detected")
           assert(actions.exists(_.kind == RefreshKind.DescriptionFixed), "refresh reports the fix")
@@ -1451,7 +1541,7 @@ class KbDecisionSpec extends Test[Any]:
         b0 = kb0.bundle("demo").get
         _ <- record(b0, "0001-first", "First", "Accepted")
         kb <- KbStore.load(kbRoot)
-        findings <- KbCheck.run(kb, None, today)
+        findings <- KbCheck.run(kb, None, now)
       yield
         val noisy = findings.filter(f => f.check == "frontmatter-unknown-key" && f.path.contains("0001-first"))
         assert(noisy.isEmpty, s"decision keys should be recognized, got ${noisy.map(_.message)}")
@@ -1476,7 +1566,7 @@ class KbLinkSpec extends Test[Any]:
           // silent while the link means something other than it says.
           _ <- (b0.root / "a.md").read.map(t => (b0.root / "a.md").write(t + "\nSee [sideways](/../demo/a.md).\n"))
           kb <- KbStore.load(kbRoot)
-          findings <- KbCheck.run(kb, None, today)
+          findings <- KbCheck.run(kb, None, now)
         yield assert(
           findings.exists(f => f.check == "link-escapes-bundle" && f.severity == Severity.Error),
           s"got ${findings.map(_.check)}"
@@ -1499,7 +1589,7 @@ class KbLinkSpec extends Test[Any]:
           // link resolved against the working directory and was reported broken.
           _ <- (b0.root / "sub" / "b.md").read.map(t => (b0.root / "sub" / "b.md").write(t + "\nSee [a](../a.md).\n"))
           kb <- KbStore.load(kbRoot)
-          findings <- KbCheck.run(kb, None, today)
+          findings <- KbCheck.run(kb, None, now)
         yield
           val broken = findings.filter(f => f.check == "link-broken" && f.path.contains("b.md"))
           assert(broken.isEmpty, s"../a.md exists and should resolve, got ${broken.map(_.message)}")

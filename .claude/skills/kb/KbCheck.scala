@@ -13,7 +13,7 @@
   */
 
 import kyo.*
-import java.time.LocalDate
+import java.time.{Instant, LocalDate, OffsetDateTime, ZoneOffset}
 
 // `Severity` and `Finding` live in KbModel.scala — they are pure data, and putting them here would force every
 // module that merely produces findings (KbIntent, KbDecision) to depend on the check runner.
@@ -22,15 +22,17 @@ object KbCheck:
 
   private val GitHubUrl = raw"https://github\.com/([^/]+)/([^/]+)/(?:blob|tree)/([0-9a-f]{7,40})/(.*)".r
 
-  /** Runs every check. `today` is injected so results are reproducible. */
+  /** Runs every check. `now` is injected so results are reproducible, and so that a test can pin the exact instant at
+    * which a concept goes stale.
+    */
   def run(
       kb: Kb,
       refsRoot: Option[Path],
-      today: LocalDate,
+      now: Instant,
       allowDangling: Boolean = false
   ): Seq[Finding] < (Async & Abort[Throwable]) =
     for
-      structural <- Kyo.foreach(kb.bundles)(bundleFindings(kb, _, today, allowDangling))
+      structural <- Kyo.foreach(kb.bundles)(bundleFindings(kb, _, now, allowDangling))
       provenance <- refsRoot match
         case None => (Chunk.empty[Chunk[Finding]]: Chunk[Chunk[Finding]] < (Async & Abort[Throwable]))
         case Some(r) => Kyo.foreach(kb.concepts)((_, d) => sourceFindings(kb, d, r))
@@ -48,17 +50,17 @@ object KbCheck:
       (structural.flatten.toSeq ++ strays ++ KbDecision.findings(kb) ++ provenance.flatten.toSeq)
         .sortBy(f => (f.severity.ordinal, f.path, f.line.getOrElse(0)))
 
-  private def bundleFindings(kb: Kb, b: Bundle, today: LocalDate, allowDangling: Boolean): Chunk[Finding] < (Sync & Abort[Throwable]) =
-    Kyo.foreach(b.allDocs)(docFindings(kb, b, _, today, allowDangling)).map { perDoc =>
+  private def bundleFindings(kb: Kb, b: Bundle, now: Instant, allowDangling: Boolean): Chunk[Finding] < (Sync & Abort[Throwable]) =
+    Kyo.foreach(b.allDocs)(docFindings(kb, b, _, now, allowDangling)).map { perDoc =>
       Chunk.from(perDoc.flatten) ++
         Chunk.from(indexCoverage(kb, b) ++ indexDescriptions(kb, b) ++ duplicateTitles(kb, b) ++ readmeInBundle(kb, b))
     }
 
-  private def docFindings(kb: Kb, b: Bundle, d: Doc, today: LocalDate, allowDangling: Boolean): Chunk[Finding] < (Sync & Abort[Throwable]) =
-    linkFindings(kb, b, d, allowDangling).map(links => Chunk.from(pureDocFindings(kb, d, today)) ++ links)
+  private def docFindings(kb: Kb, b: Bundle, d: Doc, now: Instant, allowDangling: Boolean): Chunk[Finding] < (Sync & Abort[Throwable]) =
+    linkFindings(kb, b, d, allowDangling).map(links => Chunk.from(pureDocFindings(kb, d, now)) ++ links)
 
   /** Everything about a document that can be decided without touching the filesystem. */
-  def pureDocFindings(kb: Kb, d: Doc, today: LocalDate): Seq[Finding] =
+  def pureDocFindings(kb: Kb, d: Doc, now: Instant): Seq[Finding] =
     val where = kb.rel(d.file)
 
     val fmErrors = d.frontmatterError.toSeq.map { msg =>
@@ -75,14 +77,26 @@ object KbCheck:
           "a non-root index.md must have no frontmatter",
           Some("only the bundle-root index.md carries frontmatter, and there only okf_version and friends")
         ))
+      // OKF v0.3 §9: `log.md` has no frontmatter, at any level.
+      case DocKind.Log if d.hasFrontmatterBlock =>
+        Seq(Finding(
+          Severity.Error,
+          "log-has-frontmatter",
+          where,
+          Some(1),
+          "log.md must have no frontmatter",
+          Some("remove the `---` block; bundle metadata goes in the bundle-root index.md")
+        ))
+      // Stricter than OKF on purpose. Under v0.3 §3.2 an untyped `.md` file is skipped and the bundle stays
+      // conformant, but in this repository such a file is almost always a concept that lost its frontmatter.
       case DocKind.Concept if !d.hasFrontmatterBlock =>
         Seq(Finding(
           Severity.Error,
           "concept-no-frontmatter",
           where,
           Some(1),
-          "concept document has no frontmatter block",
-          Some("every concept needs at least `type:`")
+          "markdown file has no frontmatter block: OKF consumers skip it, and repository policy does not allow that",
+          Some("add frontmatter with at least `type:`, or move the file out of the bundle")
         ))
       case _ => Nil
 
@@ -120,9 +134,7 @@ object KbCheck:
           fm.status.filterNot(Frontmatter.Statuses.contains).map(s =>
             Finding(Severity.Warn, "status-unknown", where, Some(1), s"status `$s` is not one of ${Frontmatter.Statuses.toSeq.sorted.mkString(", ")}")
           ),
-          fm.staleAfter.flatMap(parseDate).filter(_.isBefore(today)).map(dt =>
-            Finding(Severity.Warn, "stale-after-passed", where, Some(1), s"stale_after $dt has passed — content is due for review")
-          )
+          fm.staleAfter.flatMap(staleness(where, _, now))
         ).flatten ++ unknownKeys(where, d)
 
     fmErrors ++ kindErrors ++ conceptErrors ++ vendoredErrors ++ escapingLinks(where, d) ++ figureFindings(where, d)
@@ -217,8 +229,48 @@ object KbCheck:
       Finding(Severity.Info, "frontmatter-unknown-key", where, Some(1), s"frontmatter key `$k` is recognized by neither OKF v0.3 nor this tooling")
     }
 
-  private def parseDate(s: String): Option[LocalDate] =
-    try Some(LocalDate.parse(s.trim)) catch case _: Exception => None
+  private val FullDate = raw"\d{4}-\d{2}-\d{2}".r
+  private val DateTime = raw"\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})".r
+
+  /** Reads an OKF timestamp (v0.3 §5), which has one of two RFC 3339 forms and no other.
+    *
+    * `full-date` is the start of that day in UTC. `date-time` must carry an offset: without one it names no instant.
+    * The shapes are matched before `java.time` sees the value, because its ISO formatters accept more than RFC 3339
+    * does, such as a time with no seconds.
+    */
+  def parseInstant(s: String): Option[Instant] =
+    try
+      s match
+        case FullDate() => Some(LocalDate.parse(s).atStartOfDay(ZoneOffset.UTC).toInstant)
+        case DateTime() => Some(OffsetDateTime.parse(s.toUpperCase(java.util.Locale.ROOT)).toInstant)
+        case _ => None
+    catch case _: java.time.DateTimeException => None
+
+  /** The instant to measure staleness at: `--now`, else the start of the `--date` day in UTC, else the clock. */
+  def resolveNow(now: Option[String], date: Option[String], clock: Instant): Either[String, Instant] =
+    (now, date) match
+      case (Some(raw @ DateTime()), _) => parseInstant(raw).toRight(s"--now `$raw` is not a valid date-time")
+      case (Some(raw), _) => Left(s"--now `$raw` is not an RFC 3339 date-time with an offset")
+      case (None, Some(raw @ FullDate())) => parseInstant(raw).toRight(s"--date `$raw` is not a valid date")
+      case (None, Some(raw)) => Left(s"--date `$raw` is not a YYYY-MM-DD date")
+      case (None, None) => Right(clock)
+
+  /** A concept is stale when `now >= stale_after` (OKF v0.3 §5.5). */
+  private def staleness(where: String, raw: String, now: Instant): Option[Finding] =
+    parseInstant(raw) match
+      case None =>
+        Some(Finding(
+          Severity.Warn,
+          "stale-after-malformed",
+          where,
+          Some(1),
+          s"stale_after `$raw` is not a date or a date-time with an offset, so OKF consumers never treat the content as fresh",
+          Some("write `YYYY-MM-DD` (the start of that day in UTC) or an RFC 3339 date-time such as \"2026-12-01T15:00:00Z\"")
+        ))
+      case Some(at) =>
+        Option.when(!now.isBefore(at))(
+          Finding(Severity.Warn, "stale-after-passed", where, Some(1), s"stale_after $raw has passed — content is due for review")
+        )
 
   /** OKF says *consumers* must tolerate dangling links as not-yet-written knowledge. This is a producer-side
     * linter, where a dangling link is nearly always a typo — so it is an error by default. `allowDangling` restores
@@ -321,7 +373,7 @@ object KbCheck:
         "readme-in-bundle",
         kb.rel(d.file),
         None,
-        "README.md inside a bundle is parsed as a concept document",
+        "README.md inside a bundle: OKF consumers skip it, so they never read it, and repository policy does not allow that",
         Some("put bundle orientation in index.md; README.md belongs to grouping directories only")
       )
     }

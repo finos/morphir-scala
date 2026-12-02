@@ -134,8 +134,15 @@ case class Frontmatter(values: Map[String, Any]):
   def description: Option[String] = str("description")
   def resource: Option[String] = str("resource")
   def status: Option[String] = str("status")
-  /** The `stale_after` scalar exactly as written. Empty counts as absent (OKF v0.3 §11.2). */
-  def staleAfter: Option[String] = str("stale_after").filter(_.trim.nonEmpty)
+  /** The `stale_after` value as written. Null, an empty string and an empty list count as absent (OKF v0.3 §11.2).
+    * Any other non-scalar is rendered rather than dropped, so that the check reports it as malformed: a value that
+    * cannot be parsed must not read as fresh (§5.5).
+    */
+  def staleAfter: Option[String] = values.get("stale_after").flatMap {
+    case null => None
+    case l: java.util.List[?] if l.isEmpty => None
+    case v => Some(Frontmatter.scalar.applyOrElse(v, _.toString)).filter(_.nonEmpty)
+  }
   def okfVersion: Option[String] = str("okf_version")
   def supersededBy: Option[String] = str("superseded_by").map(_.trim).filter(_.nonEmpty)
   def tags: List[String] = strList("tags")
