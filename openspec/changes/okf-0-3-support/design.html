@@ -304,9 +304,8 @@ receives that map next to the link definitions. When a closing <code>]</code> is
 cmark-gfm's order (<code>inlines.c</code>, <code>handle_close_bracket</code>):
   <ol>
   <li>inline link <code>(…)</code></li>
-  <li>full or collapsed reference link</li>
+  <li>reference link, in its full, collapsed or shortcut form</li>
   <li>footnote reference, when the bracket text starts with <code>^</code> and a definition matches</li>
-  <li>shortcut reference link</li>
   </ol>
 <code>[^note](/target)</code> therefore stays a link. A <code>[^label]</code> with no matching label falls through
 to the existing bracket handling, so <code>[^nope]</code> stays text exactly as it does today.</li>
@@ -345,7 +344,8 @@ def footnoteReference(identifier: String, number: Int, occurrence: Int): Out
 def footnoteItem(identifier: String, number: Int, references: Int, blocks: Chunk[Out], lastParagraph: Maybe[Chunk[Out]]): Out
 def footnotes(items: Chunk[Out]): Out
 </code></pre>
-<p>The fold compiles a definition where it occurs to nothing. After the body, if any definition is referenced, it
+<p>The pre-pass collects the definitions. The numbers are given out during the walk itself, which is in document
+order. The fold compiles a definition where it occurs to nothing. After the body, if any definition is referenced, it
 appends <code>footnotes(items)</code> as the last child passed to <code>root</code>. cmark-gfm puts the back links
 inside the last paragraph of an item. When an item ends in a paragraph, the fold therefore passes that paragraph's
 compiled inline content as <code>lastParagraph</code> and leaves it out of <code>blocks</code>. A writer then owns all

@@ -70,8 +70,8 @@ case-insensitively, with whitespace collapsed.
   label
 
 ### Requirement: Links take precedence over footnote references
-The system SHALL try an inline link, then a full or collapsed reference link, before it reads `[^label]` as a footnote
-reference. This is cmark-gfm's order.
+The system SHALL try an inline link, then a reference link in its full, collapsed or shortcut form, before it reads
+`[^label]` as a footnote reference. This is cmark-gfm's order.
 
 #### Scenario: Inline link with a caret label
 - **WHEN** a paragraph holds `[^note](/target)` and the document defines `[^note]:`
@@ -80,6 +80,10 @@ reference. This is cmark-gfm's order.
 #### Scenario: Reference link with a caret label
 - **WHEN** a paragraph holds `[^note][ref]`, the document defines `[ref]: /x` and `[^note]:`
 - **THEN** the paragraph holds a link to `/x`, and no footnote reference
+
+#### Scenario: Shortcut reference link with a caret label
+- **WHEN** a document holds `[^a]`, the link definition `[^a ]: /x` and the footnote definition `[^a]: note`
+- **THEN** `[^a]` is a link to `/x`, and no footnote reference
 
 ### Requirement: Represent footnotes in both trees
 The AST SHALL hold a footnote definition as flow content in its source position, with its label and children, and a

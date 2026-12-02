@@ -13,42 +13,41 @@ Commands:
 
 ## 1. langkit-markdown: footnotes (MD-1, MD-2, MD-3, MD-4)
 
-- [ ] 1.1 Before any parser change, record a JMH baseline:
+- [x] 1.1 Before any parser change, record a JMH baseline:
   `./mill morphir.benchmarks.jvm.runJmh -f 1 -wi 3 -i 3 -w 1s -r 1s 'MarkdownParseBenchmark.*'`.
   Verify that the output is saved under `.dev/.sdlc/okf-0-3-support/out/`.
-- [ ] 1.2 Add `MdExtension.Footnotes` (`specTag` `footnotes`), and make `MdExtension.gfm` an explicit set of the five
+- [x] 1.2 Add `MdExtension.Footnotes` (`specTag` `footnotes`), and make `MdExtension.gfm` an explicit set of the five
   specified extensions. Add `MdNode.FootnoteDefinition` and `MdNode.FootnoteReference` to `FlowContent` and
   `PhrasingContent`, with `children`, `text` and `unpositioned` cases. Add the matching `MdCstNode` kinds and the `dsl`
   combinators. Verify that `MdProfile.gfm.extensions` still has exactly five members, and that
   `./mill morphir.langkit.markdown.__.compile` succeeds on every platform.
-- [ ] 1.3 Block parse (MD-1): recognize `[^label]:` definitions as container blocks in `Parser` and `CstParser`, before
+- [x] 1.3 Block parse (MD-1): recognize `[^label]:` definitions as container blocks in `Parser` and `CstParser`, before
   link reference definitions, only when the profile enables footnotes. Verify with tests for every scenario under
   "Recognize footnote definitions" and "Footnotes are an opt-in extension". The extension-off test pins `[^a]: /x` to
   today's parse.
-- [ ] 1.4 Inline parse (MD-1): on both AST paths (`Parser` and `Lower`), collect a map from each normalized footnote
+- [x] 1.4 Inline parse (MD-1): on both AST paths (`Parser` and `Lower`), collect a map from each normalized footnote
   label to the definition's label. In `InlineParser`, resolve `[^label]` against it in cmark-gfm's bracket order:
-  inline link, then full or collapsed reference link, then footnote, then shortcut reference. Store the label as
-  written and the definition's label on the node. An unmatched label falls through to the existing bracket handling.
+  inline link, then reference link (full, collapsed or shortcut), then footnote. Store the label as written and the definition's label on the node. An unmatched label falls through to the existing bracket handling.
   Verify with tests for every scenario under "Resolve footnote references" and "Links take precedence over footnote
   references", plus a reference inside link text and a definition inside a list item and a block quote. Verify that the `Parser`-versus-`Lower` agreement tests pass on
   footnote inputs.
-- [ ] 1.5 Round trip: extend `Cst.print` and the tiling check, and write definitions and references in `MdWriter`.
+- [x] 1.5 Round trip: extend `Cst.print` and the tiling check, and write definitions and references in `MdWriter`.
   Verify with tests for both scenarios under "Round-trip footnote source", over every footnote input in the suite.
-- [ ] 1.6 Fold and algebra (MD-3): add `footnoteReference`, `footnoteItem` and `footnotes` to `Compiler`, and the
+- [x] 1.6 Fold and algebra (MD-3): add `footnoteReference`, `footnoteItem` and `footnotes` to `Compiler`, and the
   numbering pre-pass to `MarkdownFold`, keyed by the definition's label. Implement them in `ScalatagsCompiler` with
   cmark-gfm's exact attributes, and in `KyoUiCompiler`. Verify with tests for every scenario under "Render footnotes as cmark-gfm does" and "Render
   footnotes in the kyo-ui writer".
-- [ ] 1.7 Expose both node kinds in `trees` (`MdNodeQueryableTree`, `CstQueryableTree`). Verify with the "Query by kind"
+- [x] 1.7 Expose both node kinds in `trees` (`MdNodeQueryableTree`, `CstQueryableTree`). Verify with the "Query by kind"
   scenario in `MarkdownTreesTests`.
-- [ ] 1.8 Conformance (MD-4): vendor cmark-gfm `test/extensions.txt` at commit
+- [x] 1.8 Conformance (MD-4): vendor cmark-gfm `test/extensions.txt` at commit
   `63dd7b72e0b785a967cb2f760e22e4e5e45bcd4b` as `cmark-gfm-extensions.txt`, byte-identical, and add its row to
   `specs/README.md`. Derive `cmark-gfm-footnotes.json` in `markdownConformanceFixtures`. Add the
   `cmark-gfm footnotes` entry to `conformance-baselines.json` and to `ConformanceTests.profileOf`. Verify that the
   vendored file's SHA-256 matches the upstream file, and that the suite reports 3 of 3 with the CommonMark and GFM
   baselines unchanged.
-- [ ] 1.9 Run the JMH benchmarks again and compare them with task 1.1. Verify that the benchmarks for constructs without
+- [x] 1.9 Run the JMH benchmarks again and compare them with task 1.1. Verify that the benchmarks for constructs without
   footnotes stay within run-to-run noise, and record the comparison in the pull request description.
-- [ ] 1.10 Document footnotes in the module `README.md` (how to enable them, and the GFM-profile note), and add a
+- [x] 1.10 Document footnotes in the module `README.md` (how to enable them, and the GFM-profile note), and add a
   `CHANGELOG.md` entry. The entry has an `### Added` item for footnotes and a `### Changed` item for the new `Compiler`
   methods and the widened content unions. Verify with `./mill --ticker false -i ci.lint` and a read of both.
 
