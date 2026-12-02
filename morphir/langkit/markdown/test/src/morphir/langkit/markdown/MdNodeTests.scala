@@ -85,6 +85,24 @@ class MdNodeTests extends Test[Any]:
       assert(flow.size == 1 && phrasing.size == 2)
     }
 
+    "a footnote definition is flow content that holds blocks, and a reference is a phrasing leaf" in {
+      // Compile-time proof of the content categories, as above.
+      val definition: MdNode.FlowContent    = MdNode.FootnoteDefinition("q3", Chunk(MdNode.Paragraph(Chunk(text("a")))))
+      val reference: MdNode.PhrasingContent = MdNode.FootnoteReference("Q3", "q3", meta)
+      assert(definition.childNodes == Chunk(MdNode.Paragraph(Chunk(text("a")))))
+      assert(reference.childNodes.isEmpty)
+      assert(definition.literal == Absent)
+      assert(reference.literal == Absent)
+      assert(reference.unpositioned == MdNode.FootnoteReference("Q3", "q3"))
+      assert(definition.unpositioned == MdNode.FootnoteDefinition(
+        "q3",
+        Chunk(MdNode.Paragraph(Chunk(MdNode.Text("a"))))
+      ))
+      val key = MetaKey[Int]("weight")
+      assert(MdNode.FootnoteReference("a", "a").withMeta(key, 1).meta.get(key) == Present(1))
+      assert(MdNode.FootnoteDefinition("a", Chunk.empty).withMeta(key, 2).meta.get(key) == Present(2))
+    }
+
     "a lowered tree is fully positioned" in {
       val root = Parser.parse("# T\n\n- a `c`\n\n> q\n") match
         case Result.Success(document) => document

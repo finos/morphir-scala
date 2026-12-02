@@ -79,16 +79,21 @@ object dsl:
     def flushPhrasing(): Unit =
       if phrasing.knownSize > 0 then flow.addOne(Paragraph(phrasing.result()))
     children.foreach {
-      case c: (Paragraph | Heading | Code | Html | Blockquote | List | ThematicBreak | Table) =>
+      case c: (Paragraph | Heading | Code | Html | Blockquote | List | ThematicBreak | Table | FootnoteDefinition) =>
         flushPhrasing()
         flow.addOne(c)
-      case c: (Text | InlineCode | Link | Image | Emphasis | Strong | InlineHtml | Break | Delete) =>
+      case c: (Text | InlineCode | Link | Image | Emphasis | Strong | InlineHtml | Break | Delete |
+            FootnoteReference) =>
         phrasing.addOne(c)
     }
     flushPhrasing()
     ListItem(flow.result())
 
   def hr: ThematicBreak = ThematicBreak()
+
+  /** A footnote definition, authored where it should be written: `footnote("q3")(p("Quarterly report."))`. */
+  def footnote(label: String)(children: FlowContent*): FootnoteDefinition =
+    FootnoteDefinition(label, Chunk.from(children))
 
   def text(value: String): Text = Text(value)
 
@@ -106,6 +111,14 @@ object dsl:
 
   /** GFM strikethrough, authored directly rather than through a parse. */
   def del(children: PhrasingContent*): Delete = Delete(Chunk.from(children))
+
+  /**
+   * A reference to the [[footnote]] with the same label.
+   *
+   * Spell the label the way the definition does. One spelling stands for both of [[MdNode.FootnoteReference]]'s fields;
+   * construct the node directly when the two should differ.
+   */
+  def footnoteRef(label: String): FootnoteReference = FootnoteReference(label, label)
 
   def inlineHtml(value: String): InlineHtml = InlineHtml(value)
 

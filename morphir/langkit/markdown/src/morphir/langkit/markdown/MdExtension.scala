@@ -3,14 +3,15 @@ package morphir.langkit.markdown
 /**
  * A syntax extension a profile may recognize beyond the base CommonMark grammar.
  *
- * The five members are the ones the GitHub Flavored Markdown specification defines, and GFM marks every one of them as
- * an *extension* rather than folding it into the base grammar. Keeping that same seam here is what lets a profile turn
- * one on without the rest: a repository rendering release notes may want tables and strikethrough and nothing else, and
- * a document pipeline that sanitises its own HTML has no use for [[TagFilter]].
+ * Five members are the ones the GitHub Flavored Markdown specification defines, and GFM marks every one of them as an
+ * *extension* rather than folding it into the base grammar. Keeping that same seam here is what lets a profile turn one
+ * on without the rest: a repository rendering release notes may want tables and strikethrough and nothing else, and a
+ * document pipeline that sanitises its own HTML has no use for [[TagFilter]].
  *
- * The name is `MdExtension` rather than `GfmExtension` because the axis is wider than one dialect. GitHub's own
- * non-specified additions — footnotes, alerts, math — and any extension another dialect brings would join this enum
- * rather than start a second one; what a profile enables is then one set, whatever named the extension first.
+ * The name is `MdExtension` rather than `GfmExtension` because the axis is wider than one dialect. [[Footnotes]] is the
+ * first of GitHub's own non-specified additions to join; alerts, math and any extension another dialect brings would
+ * join this enum rather than start a second one. What a profile enables is then one set, whatever named the extension
+ * first. [[MdExtension.gfm]] names the specified five, so a new member never changes what [[MdProfile.gfm]] reads.
  *
  * `specTag` is the name the GFM specification's own example fences carry (```` ```` example table ````), which is also
  * the name cmark-gfm registers the extension under. Vendored fixtures record it per example, so a conformance harness
@@ -41,6 +42,15 @@ enum MdExtension(val specTag: String) derives CanEqual:
    */
   case TagFilter extends MdExtension("tagfilter")
 
+  /**
+   * `[^label]` references and the `[^label]: …` definitions they resolve to.
+   *
+   * GitHub renders these, and no specification defines them, so they are not one of the [[MdExtension.gfm]] five and a
+   * caller who wants GitHub's behaviour writes `MdProfile.gfm.withExtension(MdExtension.Footnotes)`. The reference is
+   * cmark-gfm, GitHub's implementation, whose name for the option is what `specTag` holds.
+   */
+  case Footnotes extends MdExtension("footnotes")
+
 object MdExtension:
   /** The five the GitHub Flavored Markdown specification defines, which is what [[MdProfile.gfm]] enables. */
-  val gfm: Set[MdExtension] = values.toSet
+  val gfm: Set[MdExtension] = Set(Tables, TaskListItems, Strikethrough, Autolinks, TagFilter)

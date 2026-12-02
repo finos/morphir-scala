@@ -50,6 +50,8 @@ class InlineTests extends Test[Any]:
       // A hard break reads as the line ending it stands for, so a test that only cares what the prose says need not
       // know which kind of break produced it.
       case MdNode.Break(_) => "\n"
+      // A reference says nothing of its own; a test asserting on one matches the node itself.
+      case MdNode.FootnoteReference(_, _, _) => ""
     }.mkString
 
   /** The values of every code span a source produces, ignoring the text around them. */

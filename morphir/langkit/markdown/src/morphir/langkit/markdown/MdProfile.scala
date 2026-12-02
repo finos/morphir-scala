@@ -50,11 +50,14 @@ object MdProfile:
   val commonmark: MdProfile = MdProfile()
 
   /**
-   * GitHub Flavored Markdown: CommonMark plus all five extensions, and no frontmatter.
+   * GitHub Flavored Markdown: CommonMark plus the five extensions its specification defines, and no frontmatter.
    *
    * Frontmatter is left off because the GFM specification has none — GitHub strips a YAML block in some surfaces and
    * renders it in others, and neither behaviour is what the conformance fixtures measure. A caller wanting both writes
    * `MdProfile.gfm.withYamlFrontmatter`.
+   *
+   * Footnotes are left off for the same reason. GitHub renders them, but its specification does not define them, so a
+   * caller wanting both writes `MdProfile.gfm.withExtension(MdExtension.Footnotes)`.
    */
   val gfm: MdProfile = commonmark.withExtensions(MdExtension.gfm)
 

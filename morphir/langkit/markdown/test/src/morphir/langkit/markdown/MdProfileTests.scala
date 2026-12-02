@@ -15,6 +15,17 @@ class MdProfileTests extends Test[Any]:
       assert(!MdProfile.commonmark.supportsFrontMatter)
       assert(MdProfile.commonmark.withYamlFrontmatter.supportsFrontMatter)
     }
+    "gfm recognizes the five extensions its specification defines, and not footnotes" in {
+      assert(MdProfile.gfm.extensions == Set(
+        MdExtension.Tables,
+        MdExtension.TaskListItems,
+        MdExtension.Strikethrough,
+        MdExtension.Autolinks,
+        MdExtension.TagFilter
+      ))
+      assert(!MdProfile.gfm.supports(MdExtension.Footnotes))
+      assert(MdProfile.gfm.withExtension(MdExtension.Footnotes).supports(MdExtension.Footnotes))
+    }
     "lowering a CST under any profile agrees with parsing the same source under that profile" in {
       val sources = Chunk("# H\n\npara\n", "- a\n- b\n", "> q\n", "`code`\n", "[l](/u)\n")
       Chunk(MdProfile.commonmark, MdProfile.gfm).foreach { profile =>

@@ -118,6 +118,16 @@ class DslTests extends Test[Any]:
       assert(a("/u", "t")("text") == N.Link("/u", Present("t"), Chunk(N.Text("text"))))
     }
 
+    "footnote holds blocks under its label, and footnoteRef answers to it" in {
+      assert(footnote("q3")(p("a"), hr) == N.FootnoteDefinition("q3", Chunk(p("a"), hr)))
+      assert(footnoteRef("q3") == N.FootnoteReference("q3", "q3"))
+    }
+
+    "li sorts a footnote definition as flow and a reference as phrasing" in {
+      val item = li("see", footnoteRef("a"), footnote("a")(p("note")))
+      assert(item.children == Chunk(p("see", footnoteRef("a")), footnote("a")(p("note"))))
+    }
+
     "every DSL node is generated: span is Absent" in {
       val nodes: Chunk[MdNode] = Chunk(
         doc(),
@@ -147,6 +157,8 @@ class DslTests extends Test[Any]:
         strong("t"),
         del("t"),
         inlineHtml("<b>"),
+        footnote("n")(p("t")),
+        footnoteRef("n"),
         br
       )
       assert(nodes.forall(_.span == Absent))

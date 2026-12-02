@@ -15,9 +15,17 @@ import morphir.langkit.markdown.*
 private[markdown] object MarkdownFold:
 
   def compile[Out](root: MdNode.Root)(using compiler: Compiler[Out]): Out =
-    compiler.root(root.children.map(compileFlow))
+    compiler.root(compileBlocks(root.children))
 
-  private def compileFlow[Out](node: MdNode.FlowContent)(using compiler: Compiler[Out]): Out =
+  /** What a block position may hold apart from a footnote definition, which renders nothing where it is written. */
+  private type RenderedFlow = MdNode.Paragraph | MdNode.Heading | MdNode.Code | MdNode.Html | MdNode.Blockquote |
+    MdNode.List | MdNode.ThematicBreak | MdNode.Table
+
+  /** Every block of a run that renders where it stands, in order. */
+  private def compileBlocks[Out](nodes: Chunk[MdNode.FlowContent])(using compiler: Compiler[Out]): Chunk[Out] =
+    nodes.collect { case node: RenderedFlow => compileFlow(node) }
+
+  private def compileFlow[Out](node: RenderedFlow)(using compiler: Compiler[Out]): Out =
     node match
       case MdNode.Heading(depth, children, _) => compiler.heading(depth, children.map(compilePhrasing))
       case MdNode.Paragraph(children, _)      => compiler.paragraph(children.map(compilePhrasing))
@@ -25,7 +33,7 @@ private[markdown] object MarkdownFold:
       // reaches here with an empty info string, which is what CommonMark renders an info-less fence as.
       case MdNode.Code(info, value, _)                     => compiler.code(info, value)
       case MdNode.Html(value, _)                           => compiler.html(value)
-      case MdNode.Blockquote(children, _)                  => compiler.blockquote(children.map(compileFlow))
+      case MdNode.Blockquote(children, _)                  => compiler.blockquote(compileBlocks(children))
       case list @ MdNode.List(ordered, start, _, items, _) =>
         compiler.list(ordered, start, items.map(item => compiler.listItem(item.checked, compileItem(item, list.tight))))
       case MdNode.ThematicBreak(_)              => compiler.thematicBreak
@@ -66,7 +74,8 @@ private[markdown] object MarkdownFold:
       case MdNode.Paragraph(children, _) if tight =>
         out ++= children.map(compilePhrasing)
         previousWasBlock = false
-      case block =>
+      case _: MdNode.FootnoteDefinition => ()
+      case block: RenderedFlow          =>
         if !previousWasBlock then out += compiler.blockSeparator
         out += compileFlow(block)
         out += compiler.blockSeparator
@@ -76,13 +85,14 @@ private[markdown] object MarkdownFold:
 
   private def compilePhrasing[Out](node: MdNode.PhrasingContent)(using compiler: Compiler[Out]): Out =
     node match
-      case MdNode.Text(value, _)                => compiler.text(value)
-      case MdNode.InlineCode(value, _)          => compiler.inlineCode(value)
-      case MdNode.Link(url, title, children, _) => compiler.link(url, title, children.map(compilePhrasing))
-      case MdNode.Image(url, title, alt, _)     => compiler.image(url, title, alt)
-      case MdNode.Emphasis(children, _)         => compiler.emphasis(children.map(compilePhrasing))
-      case MdNode.Strong(children, _)           => compiler.strong(children.map(compilePhrasing))
-      case MdNode.Delete(children, _)           => compiler.delete(children.map(compilePhrasing))
-      case MdNode.InlineHtml(value, _)          => compiler.inlineHtml(value)
-      case MdNode.Break(_)                      => compiler.break
+      case MdNode.Text(value, _)                 => compiler.text(value)
+      case MdNode.InlineCode(value, _)           => compiler.inlineCode(value)
+      case MdNode.Link(url, title, children, _)  => compiler.link(url, title, children.map(compilePhrasing))
+      case MdNode.Image(url, title, alt, _)      => compiler.image(url, title, alt)
+      case MdNode.Emphasis(children, _)          => compiler.emphasis(children.map(compilePhrasing))
+      case MdNode.Strong(children, _)            => compiler.strong(children.map(compilePhrasing))
+      case MdNode.Delete(children, _)            => compiler.delete(children.map(compilePhrasing))
+      case MdNode.InlineHtml(value, _)           => compiler.inlineHtml(value)
+      case MdNode.Break(_)                       => compiler.break
+      case MdNode.FootnoteReference(label, _, _) => compiler.text(s"[^$label]")
 end MarkdownFold

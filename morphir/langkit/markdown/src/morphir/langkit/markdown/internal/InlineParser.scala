@@ -1009,6 +1009,8 @@ private[markdown] object InlineParser:
     case MdNode.InlineHtml(_, _) => ""
     // A break in alt text is the line ending it stands for; the `alt` attribute has no markup to carry it.
     case MdNode.Break(_) => "\n"
+    // A footnote's number is the fold's to give, and an attribute cannot hold the link; cmark-gfm writes nothing too.
+    case MdNode.FootnoteReference(_, _, _) => ""
 
   private[internal] def spanOf(start: Int, end: Int, sourceOffsetAt: Int => Int): Span =
     Span.fromStartEnd(sourceOffsetAt(start), sourceOffsetAt(end))

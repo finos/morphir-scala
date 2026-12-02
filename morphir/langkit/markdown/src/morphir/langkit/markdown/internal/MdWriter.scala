@@ -15,7 +15,7 @@ import morphir.langkit.markdown.*
  * [[MdStyleKeys]]: the writer asks the node's own data first and falls back to the style. Nothing here consults the CST
  * — the AST is the input, and a tree the parser never saw writes exactly as well as one it did.
  *
- * Six shapes have no faithful spelling and are documented rather than fixed. Two more belong to the pipe table alone
+ * Eight shapes have no faithful spelling and are documented rather than fixed. Two more belong to the pipe table alone
  * and are described on [[writeTable]] rather than here.
  *
  * An [[MdNode.InlineCode]] whose value is empty writes as a single-space code span, because CommonMark cannot express a
@@ -44,6 +44,12 @@ import morphir.langkit.markdown.*
  * into a document body that was never there. A fenced code block escapes the same jeopardy by outgrowing the longest
  * run of its own fence character; a frontmatter value has no equivalent escape to grow, so this one is pinned by its
  * written text rather than round-tripped. See [[write]].
+ *
+ * Two footnote shapes are hand-built only, because a parse yields neither. An [[MdNode.FootnoteReference]] with no
+ * definition to answer it writes as `[^label]` and reads back as that text, since a reference is one only when
+ * something defines it. An [[MdNode.FootnoteDefinition]] whose label is empty or holds whitespace or a `]` writes a
+ * line the grammar does not read as a definition; no escape reaches inside a footnote label, so there is no other
+ * spelling to offer.
  *
  * Blocks are written whole, each to its own string, and joined; container prefixes (`> `, list-item indentation) are
  * then applied line by line to what a container holds. Writing a prefix stack down through a streaming emitter would
@@ -74,15 +80,15 @@ private[markdown] object MdWriter:
   /**
    * The document's CST, obtained by writing it and parsing what was written.
    *
-   * Read back under the GFM-plus-YAML-frontmatter profile always, and one profile serves every tree because the profile
-   * is inert on text a plainer document never spells: a thematic break writes as `***` or `___`, and text is escaped so
-   * that nothing this writer emits accidentally opens a GFM construct it did not mean — `escapeText` spells for the
-   * widest dialect that might read it back for exactly this reason. A tree with no GFM node writes no GFM syntax and so
-   * raises to the CST plain CommonMark would have given it anyway; a tree holding a table, a task list item,
-   * strikethrough or a filtered tag needs every extension turned on to read back as itself.
+   * Read back under GFM plus footnotes plus YAML frontmatter always, and one profile serves every tree because the
+   * profile is inert on text a plainer document never spells: a thematic break writes as `***` or `___`, and text is
+   * escaped so that nothing this writer emits accidentally opens a GFM construct it did not mean — `escapeText` spells
+   * for the widest dialect that might read it back for exactly this reason. A tree with no GFM node writes no GFM
+   * syntax and so raises to the CST plain CommonMark would have given it anyway; a tree holding a table, a task list
+   * item, strikethrough, a footnote or a filtered tag needs every extension turned on to read back as itself.
    */
   def raise(root: MdNode.Root)(using MdStyle): MdCstNode.Document =
-    CstParser.parse(write(root))(using MdProfile.gfm.withYamlFrontmatter)
+    CstParser.parse(write(root))(using MdProfile.gfm.withExtension(MdExtension.Footnotes).withYamlFrontmatter)
 
   /**
    * A frontmatter block: its kind's delimiter, its value, and the delimiter again, each ending its own line.
@@ -101,6 +107,9 @@ private[markdown] object MdWriter:
 
   /** Between blocks that may not touch: paragraphs, and everything at the top level or inside a quote. */
   private val BlankSeparated = "\n\n"
+
+  /** What every line of a footnote definition but its first is indented by: cmark-gfm asks for four columns. */
+  private val FootnoteIndent = " " * 4
 
   /** Between blocks of a tight list item, which may not be separated by a blank line without loosening the list. */
   private val LineSeparated = "\n"
@@ -179,13 +188,14 @@ private[markdown] object MdWriter:
 
   /** One block, with its own internal newlines and no trailing one. */
   private def block(node: MdNode.FlowContent)(using style: MdStyle): String = node match
-    case MdNode.Paragraph(children, _)  => inlines(children, atLineStart = true)
-    case heading: MdNode.Heading        => writeHeading(heading)
-    case code: MdNode.Code              => writeCode(code)
-    case MdNode.Html(value, meta)       => meta.get(Lower.unfilteredHtml).getOrElse(value)
-    case MdNode.Blockquote(children, _) => prefixed(blocks(children, BlankSeparated), "> ", ">")
-    case list: MdNode.List              => writeList(list)._1
-    case table: MdNode.Table            => writeTable(table)
+    case MdNode.Paragraph(children, _)   => inlines(children, atLineStart = true)
+    case heading: MdNode.Heading         => writeHeading(heading)
+    case code: MdNode.Code               => writeCode(code)
+    case MdNode.Html(value, meta)        => meta.get(Lower.unfilteredHtml).getOrElse(value)
+    case MdNode.Blockquote(children, _)  => prefixed(blocks(children, BlankSeparated), "> ", ">")
+    case list: MdNode.List               => writeList(list)._1
+    case table: MdNode.Table             => writeTable(table)
+    case note: MdNode.FootnoteDefinition => writeFootnote(note)
     // Three spellings mean one break; only what else they could be read as differs. A `-` bullet takes `***`, so a
     // break is never the `- - -` its own list could have written. Every other bullet takes `___`, which is neither a
     // list marker nor a setext underline. `---` is both, and the second is what rules it out: a tight list item
@@ -346,6 +356,21 @@ private[markdown] object MdWriter:
       case Present(ColumnAlignment.Center) => (":", ":")
     s"$open${"-" * math.max(minimum, width - open.length - close.length)}$close"
 
+  /**
+   * A footnote definition: the marker, its first line behind it, and every later line indented four columns.
+   *
+   * All whitespace after the marker belongs to the marker, so a body whose first line opens with a space — an HTML
+   * block the author indented — would lose it there. Such a body starts on the next line instead, where the definition
+   * takes four columns and no more.
+   */
+  private def writeFootnote(note: MdNode.FootnoteDefinition)(using MdStyle): String =
+    val marker = s"[^${note.label}]:"
+    val body   = blocks(note.children, BlankSeparated)
+    if body.isEmpty then marker
+    else
+      val indented = prefixed(body, FootnoteIndent, "")
+      if body.head.isWhitespace then s"$marker\n$indented" else s"$marker ${indented.stripPrefix(FootnoteIndent)}"
+
   /** Every line of `text` behind `prefix`; a blank line takes `blankPrefix`, so no line ends in dead whitespace. */
   private def prefixed(text: String, prefix: String, blankPrefix: String): String =
     linesOf(text).map(line => if line.isEmpty then blankPrefix else prefix + line).mkString("\n")
@@ -374,6 +399,10 @@ private[markdown] object MdWriter:
    * escape the delimiter, and a node boundary that fell between them by accident of the source's own escaping is not a
    * boundary this writer owes any respect to.
    *
+   * A run right behind a footnote reference has its first character escaped when it is a `(` or a `:`. Bare, the first
+   * would make an inline link of the two — a link is read before a footnote — and the second, when the reference begins
+   * its line, a definition.
+   *
    * @param oneLine
    *   when true, no line break in this run may reach the page literally — the run is headed for a context, such as an
    *   ATX heading, that is exactly one physical line. A soft or hard break spells as `&#10;` instead, which reads back
@@ -394,22 +423,29 @@ private[markdown] object MdWriter:
   )(using
       MdStyle
   ): String =
-    val out       = new StringBuilder
-    var lineStart = atLineStart
-    var index     = 0
+    val out            = new StringBuilder
+    var lineStart      = atLineStart
+    var afterReference = false
+    var index          = 0
     while index < nodes.length do
       nodes(index) match
         case MdNode.Text(_, _) =>
           val start = index
           while index < nodes.length && nodes(index).isInstanceOf[MdNode.Text] do index += 1
           val merged = nodes.slice(start, index).collect { case MdNode.Text(value, _) => value }.mkString
-          val piece  = escapeText(merged, lineStart, oneLine)
+          val piece  =
+            if afterReference && merged.headOption.exists(char => char == '(' || char == ':') then
+              s"\\${merged.head}${escapeText(merged.tail, atLineStart = false, oneLine)}"
+            else escapeText(merged, lineStart, oneLine)
           out.append(piece)
-          if piece.nonEmpty then lineStart = piece.endsWith("\n")
+          if piece.nonEmpty then
+            lineStart = piece.endsWith("\n")
+            afterReference = false
         case node =>
           val piece = writeInline(node, lineStart, oneLine, inCell)
           out.append(piece)
           if piece.nonEmpty then lineStart = piece.endsWith("\n")
+          afterReference = node.isInstanceOf[MdNode.FootnoteReference]
           index += 1
     out.toString
 
@@ -472,6 +508,12 @@ private[markdown] object MdWriter:
       // exactly one spelling in GFM 0.29-gfm — so a style key here would have one legal value and no purpose.
       case strikethrough: MdNode.Delete =>
         s"~~${inlines(strikethrough.children, atLineStart = false, oneLine, inCell)}~~"
+      case MdNode.FootnoteReference(label, _, _) =>
+        // The label goes out as the reference spelled it. A label is matched with its whitespace collapsed, so a line
+        // ending inside one may become a space where there is no second line to hold it.
+        val prepared = if oneLine then label.replace('\n', ' ') else label
+        val escaped  = if inCell && pipeEscapesCleanly(prepared) then prepared.replace("|", "\\|") else prepared
+        s"[^$escaped]"
       case MdNode.Break(meta) =>
         if oneLine then "&#10;"
         else
