@@ -1,7 +1,9 @@
 package morphir.knowledge.okf.internal
 
 import kyo.*
-import morphir.knowledge.okf.{KeyDefinition, Profile, ProfileFailure, ProfileHook, RuleName, RuleSet, Severity}
+import morphir.knowledge.okf.{
+  FieldKey, KeyDefinition, Profile, ProfileFailure, ProfileHook, RuleName, RuleSet, Severity
+}
 
 /** A key that two profiles define differently. `place` says where the key is, for example `key`. */
 private[okf] final case class KeyConflict(place: String, key: String, first: String, second: String)
@@ -46,12 +48,9 @@ private[okf] object Definitions:
 
   private def failures[A](read: Read[A]): Chunk[ProfileFailure] = read.flatMap(_.read.failures)
 
-  private val Key = "[A-Za-z0-9_][A-Za-z0-9_.-]*".r
-
   private def checkedKeys(definitions: Chunk[KeyDefinition]): Result[String, Chunk[KeyDefinition]] =
     Result.collect(definitions.map(definition =>
-      if Key.matches(definition.key) then Result.succeed(definition)
-      else Result.fail(s"`${definition.key}` is not a frontmatter key")
+      FieldKey.parse(definition.key).map(_ => definition).mapFailure(_.show)
     )).map(Chunk.from(_))
 
   private def checkedNames(severities: Chunk[(String, Severity)]): Result[String, Chunk[(RuleName, Severity)]] =

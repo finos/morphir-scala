@@ -6,7 +6,7 @@ import kyo.*
  * A frontmatter key that a producer defines.
  *
  * @param key
- *   a letter, a digit or `_`, and then letters, digits, `_`, `.` and `-`
+ *   the text of a [[FieldKey]]
  * @param values
  *   the allowed values, or none when every value is allowed
  */

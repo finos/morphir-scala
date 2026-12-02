@@ -34,6 +34,12 @@ enum OkfError derives CanEqual:
   /** A text that is not a [[RuleName]]. */
   case InvalidRuleName(text: String)
 
+  /** A text that is not a [[FieldKey]]. */
+  case InvalidFieldKey(text: String)
+
+  /** A blank text, which is not a [[PackOrigin]]. */
+  case InvalidPackOrigin(text: String)
+
   /** The error as one clause, for a person to read. */
   def show: String =
     this match
@@ -45,3 +51,5 @@ enum OkfError derives CanEqual:
       case NestedRoots(outer, inner)         => s"the bundle `${inner.value}` is inside the bundle `${outer.value}`"
       case InvalidDepth(steps)               => s"a depth is 1 or more, and $steps is not"
       case InvalidRuleName(text)             => s"`$text` is not a rule name in kebab case"
+      case InvalidFieldKey(text)             => s"`$text` is not a frontmatter key"
+      case InvalidPackOrigin(text)           => s"`$text` is blank and not the path of a rule pack"

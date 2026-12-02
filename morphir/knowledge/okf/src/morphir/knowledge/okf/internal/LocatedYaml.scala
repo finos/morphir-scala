@@ -6,8 +6,8 @@ import morphir.knowledge.okf.LineIndex
 import scala.annotation.tailrec
 
 /**
- * A YAML value with the line where each part starts, counted from 1, for a reader that must name the line of a mistake.
- * Mappings keep their entries as written, duplicate keys too. There are no aliases.
+ * The YAML value of a rule pack with the line where each part starts, counted from 1. Mappings keep their entries as
+ * written, duplicate keys too. There are no aliases.
  */
 private[okf] enum LocatedYaml derives CanEqual:
 
@@ -64,7 +64,7 @@ private[okf] object LocatedYaml:
             (part = Mapping(entries.part, lines.lineOf(start)), end = afterClosing(start, '{', '}', entries.end))
           )
         case Yaml.Node.Alias(_, _) =>
-          Result.fail(YamlValue.Problem("aliases are not supported", Present(lines.lineOf(skip(from)))))
+          Result.fail(YamlValue.Problem("a rule pack cannot use YAML aliases", Present(lines.lineOf(skip(from)))))
 
     private def entry(pair: (Yaml.Node, Yaml.Node), at: Int): Located[Entry] =
       val (key, value) = pair
