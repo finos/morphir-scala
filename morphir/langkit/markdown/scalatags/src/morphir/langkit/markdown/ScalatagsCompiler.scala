@@ -2,6 +2,7 @@ package morphir.langkit.markdown
 
 import _root_.scalatags.Text.all.*
 import kyo.*
+import morphir.langkit.markdown.internal.InlineParser
 
 /**
  * Compiles the Markdown AST to HTML that matches the CommonMark fixtures byte for byte.
@@ -156,6 +157,77 @@ object ScalatagsCompiler:
       alignName(alignment) match
         case Present(name) => element(attr("align") := name)(frag(children.toSeq*))
         case Absent        => element(frag(children.toSeq*))
+
+    /**
+     * The markup below is cmark-gfm's `html.c`, attribute for attribute. Opening tags are spelled with `raw` because
+     * `data-footnote-ref` and its kin are written with no value, and ScalaTags gives every attribute one.
+     */
+    def footnoteReference(identifier: String, number: Int, occurrence: Int): Frag =
+      val name = footnoteName(identifier)
+      sup(cls := "footnote-ref")(
+        raw(s"""<a href="#fn-$name" id="fnref-${nth(name, occurrence)}" data-footnote-ref>"""),
+        number.toString,
+        raw("</a>")
+      )
+
+    /**
+     * Back links follow the closing paragraph's own text inside its `p`, and stand on a line of their own when the
+     * footnote does not end in a paragraph.
+     */
+    def footnoteItem(
+        identifier: String,
+        number: Int,
+        references: Int,
+        blocks: Chunk[Frag],
+        lastParagraph: Maybe[Chunk[Frag]]
+    ): Frag =
+      val name = footnoteName(identifier)
+      val back = frag((1 to references).flatMap(occurrence => Seq[Frag](" ", backLink(name, number, occurrence))).tail*)
+      val ending = lastParagraph match
+        case Present(content) => p(frag(content.toSeq*), " ", back)
+        case Absent           => back
+      frag(
+        raw(s"""<li id="fn-$name">"""),
+        newline,
+        frag(blocks.toSeq.flatMap(block => Seq(block, newline))*),
+        ending,
+        newline,
+        raw("</li>")
+      )
+
+    /** The link back to one reference. From the second on it says which one, in its text as well as its label. */
+    private def backLink(name: String, number: Int, occurrence: Int): Frag =
+      val index = nth(number.toString, occurrence)
+      frag(
+        raw(
+          s"""<a href="#fnref-${nth(name, occurrence)}" class="footnote-backref" data-footnote-backref """ +
+            s"""data-footnote-backref-idx="$index" aria-label="Back to reference $index">"""
+        ),
+        "↩",
+        if occurrence == 1 then frag() else sup(cls := "footnote-ref")(occurrence.toString),
+        raw("</a>")
+      )
+
+    def footnotes(items: Chunk[Frag]): Frag =
+      frag(
+        raw("""<section class="footnotes" data-footnotes>"""),
+        newline,
+        ol(newline, frag(items.toSeq.flatMap(item => Seq(item, newline))*)),
+        newline,
+        raw("</section>")
+      )
+
+    /** What tells the second use of a name from the first: a suffix, which the first goes without. */
+    private def nth(name: String, occurrence: Int): String = if occurrence == 1 then name else s"$name-$occurrence"
+
+    /**
+     * A label as an attribute holds it: percent-encoded, then escaped, which is cmark-gfm's `houdini_escape_href`.
+     *
+     * The encoding leaves `&` and `'` alone, and a label goes into a tag this writer spells itself, so nothing after
+     * this would escape them.
+     */
+    private def footnoteName(identifier: String): String =
+      InlineParser.normalizeUriOf(identifier).replace("&", "&amp;").replace("'", "&#x27;")
   end instance
 
   /** Compile a document to the HTML the CommonMark fixtures expect. */

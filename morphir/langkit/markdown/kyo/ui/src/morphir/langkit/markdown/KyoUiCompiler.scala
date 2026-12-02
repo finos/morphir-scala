@@ -1,6 +1,7 @@
 package morphir.langkit.markdown
 
 import kyo.*
+import morphir.langkit.markdown.internal.InlineParser
 
 /**
  * Compiles the Markdown AST to `kyo.UI` values, the markup the morphir-ui client mounts.
@@ -154,6 +155,45 @@ object KyoUiCompiler:
       val cell = if header then UI.th(content(children)) else UI.td(content(children))
       val name = alignClass(alignment)
       if name.isEmpty then cell else cell.cssClass(name)
+
+    /**
+     * The structure is the ScalaTags writer's: a numbered link to the footnote, with an id for the way back. kyo-ui has
+     * no `sup` element, so a `span` with a class carries it, as one does for emphasis.
+     */
+    def footnoteReference(identifier: String, number: Int, occurrence: Int): UI =
+      val name = InlineParser.normalizeUriOf(identifier)
+      val link = UI.a.href(UI.Href.Fragment(s"fn-$name")).id(s"fnref-${nth(name, occurrence)}")(number.toString)
+      UI.span(link).cssClass("md-footnote-ref")
+
+    def footnoteItem(
+        identifier: String,
+        number: Int,
+        references: Int,
+        blocks: Chunk[UI],
+        lastParagraph: Maybe[Chunk[UI]]
+    ): UI =
+      val name = InlineParser.normalizeUriOf(identifier)
+      val back = content(Chunk.from((1 to references).flatMap(occurrence =>
+        Seq(UI.Ast.Text(" "), backLink(name, number, occurrence))
+      )))
+      val ending = lastParagraph match
+        case Present(prose) => UI.p(UI.fragment(content(prose), back))
+        case Absent         => back
+      UI.li(UI.fragment(content(blocks), ending)).id(s"fn-$name")
+
+    /** The link back to one reference. From the second on it says which one, in its text as well as its label. */
+    private def backLink(name: String, number: Int, occurrence: Int): UI =
+      val text = if occurrence == 1 then "↩" else s"↩$occurrence"
+      UI.a
+        .href(UI.Href.Fragment(s"fnref-${nth(name, occurrence)}"))
+        .cssClass("md-footnote-backref")
+        .aria("label", s"Back to reference ${nth(number.toString, occurrence)}")(text)
+
+    /** The items are numbered by `ol`, and they arrive in number order from one, so the two always agree. */
+    def footnotes(items: Chunk[UI]): UI = UI.section(UI.ol(content(items))).cssClass("md-footnotes")
+
+    /** What tells the second use of a name from the first: a suffix, which the first goes without. */
+    private def nth(name: String, occurrence: Int): String = if occurrence == 1 then name else s"$name-$occurrence"
   end instance
 
   /**
