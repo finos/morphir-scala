@@ -31,5 +31,9 @@ private[okf] object MarkdownText:
       case Result.Success(document) => plain(document.children).stripPrefix("x").trim
       case _                        => source
 
+  /** The text of every heading of a body, in document order. */
+  def headings(body: MdNode.Root): Chunk[String] =
+    descendants(body).collect { case MdNode.Heading(_, children, _) => plain(children).trim }
+
   /** The words of a text with one space between them. */
   def words(text: String): String = text.split("\\s+").filter(_.nonEmpty).mkString(" ")

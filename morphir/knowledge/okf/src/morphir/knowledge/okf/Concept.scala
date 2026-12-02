@@ -1,7 +1,7 @@
 package morphir.knowledge.okf
 
 import kyo.*
-import morphir.knowledge.okf.internal.{KeyLines, MarkdownText}
+import morphir.knowledge.okf.internal.{FieldValues, KeyLines, MarkdownText, YamlValue}
 import morphir.langkit.markdown.{MD, MdNode, YamlDocText}
 
 /**
@@ -58,6 +58,9 @@ final case class Concept(
     frontmatterText.map(text => KeyLines.read(text.unwrap)).getOrElse(Map.empty).map((key, line) =>
       (key, Concept.lineInFile(line))
     )
+
+  /** Every top-level frontmatter key with its value as written, for a rule that names the key. */
+  private[okf] lazy val fields: Map[String, YamlValue] = FieldValues.read(this)
 
   /**
    * The links of the body in document order: inline links, reference-style links and autolinks (OKF v0.3 §6.1). Images

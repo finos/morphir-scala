@@ -2,17 +2,21 @@ package morphir.knowledge.okf.internal
 
 import kyo.*
 import morphir.knowledge.okf.{
-  FieldKey, KeyDefinition, Profile, ProfileFailure, ProfileHook, RuleName, RuleSet, Severity
+  FieldKey, FindingSubject, KeyDefinition, Profile, ProfileFailure, ProfileHook, RuleName, RuleSet, Severity
 }
 
+/** A profile in a finding. */
+private[okf] final case class Contributor(name: String, subject: FindingSubject) derives CanEqual
+
 /** A key that two profiles define differently. `place` says where the key is, for example `key`. */
-private[okf] final case class KeyConflict(place: String, key: String, first: String, second: String)
+private[okf] final case class KeyConflict(place: String, key: String, first: Contributor, second: Contributor)
+    derives CanEqual
 
 /** What the profiles of a run define for validation, without the hooks that failed. */
 private[okf] final case class Definitions(
     vocabulary: Chunk[KeyDefinition],
     bundleKeys: Chunk[KeyDefinition],
-    ruleSets: Chunk[(String, RuleSet)],
+    ruleSets: Chunk[(Contributor, RuleSet)],
     severities: Map[RuleName, Severity],
     conflicts: Chunk[KeyConflict],
     failures: Chunk[ProfileFailure]
@@ -20,12 +24,14 @@ private[okf] final case class Definitions(
 
 private[okf] object Definitions:
 
-  /** The contribution of each profile for one hook, with the name of the profile. */
-  private type Read[A] = Chunk[(profile: String, read: Guard.Contribution[A])]
+  /** The contribution of each profile for one hook. */
+  private type Read[A] = Chunk[(profile: Contributor, read: Guard.Contribution[A])]
 
   def read(profiles: Chunk[Profile]): Definitions =
     def each[A](hook: ProfileHook)(call: Profile => Result[String, Chunk[A]]): Read[A] =
-      profiles.map(profile => (Guard.nameOf(profile), Guard.hook(profile, hook)(call(profile))))
+      profiles.map(profile =>
+        (Contributor(Guard.nameOf(profile), PackProfile.subjectOf(profile)), Guard.hook(profile, hook)(call(profile)))
+      )
 
     val names      = each(ProfileHook.Name)(profile => Result.succeed(Chunk(profile.name)))
     val vocabulary = each(ProfileHook.Vocabulary)(profile => checkedKeys(profile.vocabulary))
@@ -43,7 +49,7 @@ private[okf] object Definitions:
         failures(severities)
     )
 
-  private def values[A](read: Read[A]): Chunk[(String, A)] =
+  private def values[A](read: Read[A]): Chunk[(Contributor, A)] =
     read.flatMap(entry => entry.read.value.map(value => (entry.profile, value)))
 
   private def failures[A](read: Read[A]): Chunk[ProfileFailure] = read.flatMap(_.read.failures)
@@ -59,7 +65,7 @@ private[okf] object Definitions:
     )).map(Chunk.from(_))
 
   /** Compares each definition of a key with the first one of the run. */
-  private def conflicts(place: String, defined: Chunk[(String, KeyDefinition)]): Chunk[KeyConflict] =
+  private def conflicts(place: String, defined: Chunk[(Contributor, KeyDefinition)]): Chunk[KeyConflict] =
     val first = defined.reverse.map((profile, definition) => (definition.key, (profile, definition))).toMap
     defined.flatMap { (profile, definition) =>
       first.get(definition.key) match

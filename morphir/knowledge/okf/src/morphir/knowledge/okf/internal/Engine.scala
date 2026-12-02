@@ -29,7 +29,9 @@ private[okf] object Engine:
   private val ProfileConflict = OwnRule(RuleName.builtin("profile-conflict"), Severity.Error)
   private val UnknownRule     = OwnRule(RuleName.builtin("validation-config-unknown-rule"), Severity.Warning)
 
-  private val OwnRules: Chunk[OwnRule] = Chunk(RuleFailed, ProfileInvalid, ProfileConflict, UnknownRule)
+  private val PackInvalid = OwnRule(PackProfile.Invalid, Severity.Error)
+
+  private val OwnRules: Chunk[OwnRule] = Chunk(RuleFailed, ProfileInvalid, ProfileConflict, UnknownRule, PackInvalid)
 
   def run(
       now: Instant,
@@ -60,7 +62,7 @@ private[okf] object Engine:
         )
 
     val rules = ruleSets.flatMap(_.rules).map(rule => (FindingSubject.Configuration, rule)) ++
-      definitions.ruleSets.flatMap((profile, set) => set.rules.map(rule => (FindingSubject.Profile(profile), rule)))
+      definitions.ruleSets.flatMap((profile, set) => set.rules.map(rule => (profile.subject, rule)))
     val failures = definitions.failures ++ knowledge.bundles.flatMap(_.bundle.profileFailures) ++ graph.profileFailures
     val known    = (OwnRules.map(_.name) ++ rules.map((_, rule) => rule.name)).toSet
     Report(
@@ -79,9 +81,9 @@ private[okf] object Engine:
 
   private def conflict(conflict: KeyConflict): Issue =
     Issue(
-      FindingSubject.Profile(conflict.second),
+      conflict.second.subject,
       Absent,
-      s"the profiles `${conflict.first}` and `${conflict.second}` define the ${conflict.place} `${conflict.key}` differently"
+      s"the profiles `${conflict.first.name}` and `${conflict.second.name}` define the ${conflict.place} `${conflict.key}` differently"
     )
 
   private def unknownRules(config: ValidationConfig, known: Set[RuleName]): Chunk[Issue] =

@@ -1,7 +1,7 @@
 package morphir.knowledge.okf
 
 import kyo.*
-import morphir.knowledge.okf.internal.PackReader
+import morphir.knowledge.okf.internal.{PackProfile, PackReader, PackRules}
 
 /**
  * One rule of a [[RulePack]].
@@ -25,7 +25,10 @@ final case class PackRule private[okf] (
     overridable: Boolean,
     replaces: Maybe[RuleName],
     line: Int
-) derives CanEqual
+) derives CanEqual:
+
+  /** The rule with its default severity, to run as any other rule. */
+  def toRule: Rule = PackRules.toRule(this)
 
 /**
  * Validation rules as data, in the YAML format of mission-control v0.3.0. [[RulePack.parse]] is the only way to make
@@ -43,7 +46,13 @@ final case class RulePack private[okf] (
     vocabulary: Chunk[KeyDefinition],
     rules: Chunk[PackRule],
     tests: Chunk[PackTest]
-) derives CanEqual
+) derives CanEqual:
+
+  /**
+   * The pack as a profile, to validate with. It has the name, the vocabulary and the rules of the pack, in one rule
+   * set. [[PackRule.overridable]] and [[PackRule.replaces]] have no effect here, only in a [[RulePlan]].
+   */
+  def profile: Profile = PackProfile(PackLoad.Loaded(this))
 
 object RulePack:
 
