@@ -58,7 +58,7 @@ private[okf] object YamlValue:
    * Kyo puts the reason in the place of the target type, with a line that is not a line of the file. Its message quotes
    * the source over several lines.
    */
-  private def problem(raw: String, error: DecodeException): Problem =
+  def problem(raw: String, error: DecodeException): Problem =
     error match
       case ParseException(_, _, reason, _, position) if position >= 0 =>
         val message = reason match
