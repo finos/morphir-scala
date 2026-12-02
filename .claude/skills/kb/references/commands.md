@@ -80,6 +80,8 @@ Runs every check and exits non-zero when there are errors.
 | `--allow-dangling` | Dangling links become warnings — OKF's stance that they mark not-yet-written knowledge |
 | `--refs <path>` | Reference checkout root (default `<repo>/.refs`) |
 | `--no-provenance` | Skip the `.refs/` comparison entirely |
+| `--now <instant>` | Measure `stale_after` at this instant: RFC 3339 with an offset. Wins over `--date` |
+| `--date <YYYY-MM-DD>` | Measure `stale_after` at the start of this day in UTC. The default is the current instant |
 | `--out <path>` | Write the report to a file instead of stdout. Put these under `.dev/` |
 
 ```bash
@@ -193,7 +195,7 @@ Read-only SQL over the index.
 | `--title <t>` | Required |
 | `--description <d>` | Required. One sentence — it becomes the bundle's `description` |
 | `--group <g>` | Grouping directory under `bundles/`, e.g. `morphir` |
-| `--okf-version <v>` | Defaults to `0.2` |
+| `--okf-version <v>` | Defaults to `0.3` |
 | `--date <YYYY-MM-DD>` | Override today's date in the log entry |
 
 ```bash
@@ -361,6 +363,9 @@ Ids are positional — `kb intent start 0007`, not `--id 0007`. All commands tak
 ```bash
 .claude/skills/kb/kb intent release 0007 --capability morphir/morphir-scala:/wasm-linking.md
 ```
+
+`intent supersede` takes the successor's id and writes its path, with `status: deprecated`. When two intents share the
+id, give the slug. Moving an intent out of `Superseded` removes both keys.
 
 The transition verbs refuse up front when the target state's obligation is unmet, rather than letting `check` catch
 it later. Run `kb refresh` afterwards to regenerate the intent index.

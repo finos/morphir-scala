@@ -116,7 +116,7 @@ case class NewBundleOpts(
     @HelpMessage("Grouping directory under bundles/, e.g. morphir") group: Option[String] = None,
     @HelpMessage("Bundle title") title: String,
     @HelpMessage("One-sentence bundle description") description: String,
-    @HelpMessage("OKF version to declare") okfVersion: String = "0.2",
+    @HelpMessage("OKF version to declare") okfVersion: String = KbScaffold.OkfVersion,
     @HelpMessage("Override today's date (YYYY-MM-DD)") date: Option[String] = None
 )
 

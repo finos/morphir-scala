@@ -236,7 +236,7 @@ object KbIntentEdit:
           val log = dir / "log.md"
           val sb = StringBuilder()
           sb ++= "---\n"
-          sb ++= "okf_version: \"0.2\"\n"
+          sb ++= s"okf_version: \"${KbScaffold.OkfVersion}\"\n"
           sb ++= "title: Intent\n"
           sb ++= "description: \"Work this project means to do, is doing, or has done — with the reasoning behind it.\"\n"
           sb ++= "intent: true\n"

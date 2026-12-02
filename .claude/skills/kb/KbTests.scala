@@ -1,7 +1,7 @@
 //| scalaVersion: 3.9.0
 //| mainClass: kyo.test.runner.Cli
 //| resources: [test-resources]
-//| moduleDeps: [KbIntentEdit.scala, KbRefresh.scala, KbRender.scala, KbSync.scala]
+//| moduleDeps: [kb.scala, KbIntentEdit.scala, KbRefresh.scala, KbRender.scala, KbSync.scala]
 //| mvnDeps:
 //| - io.getkyo::kyo-test-api:1.0.0-RC7
 //| - io.getkyo::kyo-test-runner:1.0.0-RC7
@@ -37,7 +37,7 @@ object KbFixtures:
     for
       root <- scratch("kb")
       kbRoot = root / "kb"
-      _ <- KbScaffold.newBundle(kbRoot, "demo", None, "Demo", "A scratch bundle.", "0.2", today)
+      _ <- KbScaffold.newBundle(kbRoot, "demo", None, "Demo", "A scratch bundle.", KbScaffold.OkfVersion, today)
       _ <-
         if !withIntent then ((): Unit < (Sync & Abort[Throwable]))
         else KbIntentEdit.initBundle(kbRoot, "intent", Some("pkg:pypi/demo"), Some("demo"), 60, today).map(_ => ())
@@ -1072,7 +1072,7 @@ class KbSyncSpec extends Test[Any]:
         root <- scratch("sync")
         kbRoot = root / "kb"
         upstream = root / "upstream"
-        _ <- KbScaffold.newBundle(kbRoot, "vendored", None, "Vendored", "Mirrored upstream material.", "0.2", today)
+        _ <- KbScaffold.newBundle(kbRoot, "vendored", None, "Vendored", "Mirrored upstream material.", KbScaffold.OkfVersion, today)
         bundleRoot = kbRoot / "bundles" / "vendored"
         _ <- KbIntentEdit.setKeys(bundleRoot / "index.md", Seq("sync" -> Some("true")))
         _ <- (bundleRoot / "sync.yaml").write(
@@ -1505,7 +1505,7 @@ class KbDecisionSpec extends Test[Any]:
     "refuses to guess when an id means a record in more than one bundle (regression)" in {
       for
         kbRoot <- fixture(withIntent = false)
-        _ <- KbScaffold.newBundle(kbRoot, "other", None, "Other", "A second scratch bundle.", "0.2", today)
+        _ <- KbScaffold.newBundle(kbRoot, "other", None, "Other", "A second scratch bundle.", KbScaffold.OkfVersion, today)
         kb0 <- KbStore.load(kbRoot)
         _ <- record(kb0.bundle("demo").get, "0001-here", "Here", "Accepted")
         _ <- record(kb0.bundle("other").get, "0001-there", "There", "Accepted")
@@ -1666,6 +1666,95 @@ class KbDecisionSpec extends Test[Any]:
         assert(noisy.isEmpty, s"decision keys should be recognized, got ${noisy.map(_.message)}")
         assert(Frontmatter.isRecognized("decided") && Frontmatter.isRecognized("supersedes"))
         assert(!Frontmatter.Known.contains("decided"), "ProducerKnown must stay distinct from what OKF defines")
+    }
+  }
+
+// -------------------------------------------------------------------- the command line
+
+/** Runs the real command in a subprocess, on this suite's own classpath.
+  *
+  * The other suites call the functions behind the commands, and that gap once hid a `kb check` that checked nothing:
+  * its program did not type as a Kyo computation, so it fell through to a by-name `run` overload and exited 0.
+  */
+class KbCommandSpec extends Test[Any]:
+
+  /** Exit code and combined output. */
+  private def kb(kbRoot: Path, args: String*): (Int, String) < Sync =
+    Sync.defer {
+      val launcher = java.nio.file.Path.of(sys.props("java.home"), "bin", "java").toString
+      val command = Seq(launcher, "-cp", sys.props("java.class.path"), "KbApp") ++ args ++ Seq("--kb", kbRoot.toString)
+      val process = ProcessBuilder(command*).redirectErrorStream(true).start()
+      val output = String(process.getInputStream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)
+      (process.waitFor(), output)
+    }
+
+  "the scaffolders" - {
+    "new-bundle declares OKF v0.3 without a version option" in {
+      Path.run {
+        for
+          dir <- scratch("new-bundle")
+          (exit, out) <- kb(dir / "kb", "new-bundle", "--name", "fresh", "--title", "Fresh", "--description", "New.")
+          _ <- Sync.defer(assert(exit == 0, out))
+          index <- (dir / "kb" / "bundles" / "fresh" / "index.md").read
+        yield assert(index.startsWith("---\nokf_version: \"0.3\"\n"), index)
+      }
+    }
+    "new-bundle declares the version the author names" in {
+      Path.run {
+        for
+          dir <- scratch("new-bundle-version")
+          (exit, out) <- kb(dir / "kb", "new-bundle", "--name", "old", "--title", "Old", "--description", "Old.", "--okf-version", "0.2")
+          _ <- Sync.defer(assert(exit == 0, out))
+          index <- (dir / "kb" / "bundles" / "old" / "index.md").read
+        yield assert(index.startsWith("---\nokf_version: \"0.2\"\n"), index)
+      }
+    }
+    "intent init declares OKF v0.3" in {
+      Path.run {
+        for
+          dir <- scratch("intent-init")
+          (exit, out) <- kb(dir / "kb", "intent", "init")
+          _ <- Sync.defer(assert(exit == 0, out))
+          index <- (dir / "kb" / "bundles" / "intent" / "index.md").read
+        yield assert(index.startsWith("---\nokf_version: \"0.3\"\n"), index)
+      }
+    }
+  }
+
+  "check" - {
+    def withConcept(staleAfter: String): Path < (Sync & Abort[Throwable]) =
+      Path.run {
+        for
+          kbRoot <- fixture(withIntent = false)
+          _ <- (kbRoot / "bundles" / "demo" / "a.md").write(
+            s"---\ntype: Concept\ntitle: A\ndescription: First.\nstale_after: $staleAfter\n---\n\nBody.\n"
+          )
+        yield kbRoot
+      }
+
+    "measures staleness at --now, to the second" in {
+      for
+        kbRoot <- withConcept("\"2026-12-01T15:00:00Z\"")
+        (_, before) <- kb(kbRoot, "check", "--now", "2026-12-01T14:59:59Z")
+        (_, at) <- kb(kbRoot, "check", "--now", "2026-12-01T15:00:00Z")
+      yield
+        assert(before.contains("0 error(s)") && !before.contains("stale-after-passed"), before)
+        assert(at.contains("stale-after-passed"), at)
+    }
+    "measures staleness at the start of the --date day" in {
+      for
+        kbRoot <- withConcept("2026-10-05")
+        (exit, out) <- kb(kbRoot, "check", "--date", "2026-12-01")
+      yield assert(exit == 0 && out.contains("stale-after-passed"), out)
+    }
+    "exits non-zero on an error (regression)" in {
+      Path.run {
+        for
+          kbRoot <- withConcept("2030-01-01")
+          _ <- (kbRoot / "bundles" / "demo" / "log.md").write("---\ntitle: Log\n---\n\n# Log\n")
+          (exit, out) <- kb(kbRoot, "check")
+        yield assert(exit != 0 && out.contains("log-has-frontmatter"), s"exit $exit: $out")
+      }
     }
   }
 

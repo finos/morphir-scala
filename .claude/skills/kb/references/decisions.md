@@ -39,18 +39,24 @@ description: "One sentence, mirrored into the index."
 state: Accepted                # Proposed | Accepted | Superseded | Withdrawn
 decided: 2026-07-29            # YYYY-MM-DD
 supersedes: ["0002"]           # optional
-superseded_by: "0009"          # required when state is Superseded
+superseded_by: /decisions/0009-some-slug.md  # required when state is Superseded
 reason: "…"                    # required when state is Withdrawn
 tags: [kyo, architecture]
-status: stable                 # OKF document maturity — unrelated to `state`
+status: deprecated             # OKF lifecycle; must be deprecated when superseded_by is set
 ---
 ```
 
 `state` and `status` are different axes and both are checked. `state` is where the decision sits; `status` is OKF's
-document maturity (`draft`, `stable`, `deprecated`). A Superseded decision may perfectly well still be a `stable`
-document.
+lifecycle (`draft`, `stable`, `deprecated`), which a consumer with no knowledge of this register reads. They meet at
+supersession: a record with `superseded_by` must have `status: deprecated`, because OKF consumers follow
+`superseded_by` only then.
 
-`supersedes` accepts `4`, `0004` or `0004-some-slug` — all normalize to `0004`.
+`superseded_by` is a path to the successor record, as OKF v0.3 defines it: from the bundle root with a leading `/`, or
+from the record's own directory without one. A bare id such as `"0009"` is accepted for one release, with a
+`superseded-by-id` warning that gives the path to write.
+
+`supersedes` stays a list of ids, because OKF does not define it. It accepts `4`, `0004` or `0004-some-slug`, which all
+normalize to `0004`.
 
 ## Commands
 
@@ -122,9 +128,11 @@ Run as part of `kb check`. See [checks.md](./checks.md) for the full catalogue.
 | `decision-state-unknown` | error | `state` missing or not one of the four |
 | `decision-superseded-no-successor` | error | `state: Superseded` with no `superseded_by` |
 | `decision-superseded-unknown` | error | `superseded_by` names no record in the bundle |
+| `superseded-by-not-deprecated` | error | `superseded_by` without `status: deprecated` |
 | `decision-supersedes-unknown` | error | `supersedes` names no record in the bundle |
 | `decision-withdrawn-no-reason` | error | `state: Withdrawn` with no `reason` |
 | `decision-decided-missing` | warn | No valid `decided` date |
+| `superseded-by-id` | warn | `superseded_by` is a bare id instead of a path |
 | `decision-supersede-not-mutual` | warn | A supersedes B, but B does not name A in `superseded_by` — or B names A in `superseded_by` and A does not list B in `supersedes` |
 
 None of them run on a **mirrored** record. An ADR imported from an upstream repository keeps upstream's conventions —
@@ -141,7 +149,7 @@ There is no command for it — supersession is two edits and a new document, and
 in the author's head where it belongs.
 
 1. Write the new record, with `supersedes: ["NNNN"]`.
-2. On the old record, set `state: Superseded` and `superseded_by: "MMMM"`.
+2. On the old record, set `state: Superseded`, `status: deprecated` and `superseded_by: /decisions/MMMM-slug.md`.
 3. Leave the old record's body alone. Do not "fix" it to match the new conclusion — the stale reasoning is the
    artifact.
 4. Run `kb check`; `decision-supersede-not-mutual` catches step 2 if you forget it.

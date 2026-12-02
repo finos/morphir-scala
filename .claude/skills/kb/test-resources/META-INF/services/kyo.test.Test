@@ -10,6 +10,7 @@ KbIntentSpec
 KbCheckSpec
 KbIndexSpec
 KbDecisionSpec
+KbCommandSpec
 KbLinkSpec
 KbSyncSpec
 KbMetaSpec

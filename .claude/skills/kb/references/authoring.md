@@ -15,9 +15,11 @@ about the format. What follows is about writing well within it.
 | `title` | Human-readable. It is what search and indexes display |
 | `description` | **One sentence that stands alone.** It appears in the index bullet, in search results, and nowhere near the body that would give it context |
 | `tags` | Cross-cutting categories, not a restatement of the title |
-| `status` | `draft` when the source itself is a draft, or when the content is unverified |
-| `stale_after` | Set it when the source is expected to churn. It is a promise to re-read, not decoration |
+| `status` | `draft` when the source itself is a draft, or when the content is unverified. `deprecated` when the concept is kept only for links and history |
+| `superseded_by` | The path of the concept that replaces this one. It has a meaning only with `status: deprecated` |
+| `stale_after` | Set it when the source is expected to churn. It is a promise to re-read, not decoration. `YYYY-MM-DD` means the start of that day in UTC; a date-time must have an offset |
 | `sources` | Every factual concept should have at least one, with a **commit-pinned** URL |
+| `x-<producer>-<name>` | The form for a key that OKF does not define. `kb check` accepts every `x-` key |
 
 ### Pin your sources
 
@@ -35,7 +37,22 @@ A `main` URL tells a future reader nothing about what you actually read. A pinne
 git -C .refs/finos/morphir rev-parse HEAD
 ```
 
+### Cite a source for one claim
+
+Give the `sources` entry an `id`, and use that id as the label of a Markdown footnote:
+
+```markdown
+The encoder writes `formatVersion` first.[^ir-spec]
+
+[^ir-spec]: Morphir IR Specification
+```
+
+The label is the join key, so it must equal the `id` exactly. Consumers do not read the footnote text.
+
 ## Writing the body
+
+**Stay in the OKF body dialect.** OKF v0.3 defines the body as CommonMark with GitHub Flavored Markdown tables and
+`[^label]` footnotes. A consumer need not support any other extension.
 
 **Place the document in its capability's story.** Per `altitude.md` in the style cards, every document either
 is a capability's narrative home or is linked from one. Before writing a new fine-grained concept, know which

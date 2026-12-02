@@ -29,6 +29,9 @@ object KbScaffold:
 
   // ------------------------------------------------------------- new bundle
 
+  /** The OKF version that both scaffolders declare, unless `kb new-bundle --okf-version` names another. */
+  val OkfVersion: String = "0.3"
+
   def newBundle(
       kbRoot: Path,
       name: String,

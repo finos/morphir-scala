@@ -3,12 +3,12 @@ name: kb
 description: "Manages the Morphir knowledge base under kb/ — OKF bundles and concept documents. Use when adding content to a bundle, creating a new bundle, checking the knowledge base for conformance or provenance drift, building or querying its SQLite index, managing intent through its lifecycle, recording or reading architectural decisions as Decision Records, or navigating, searching and listing its bundles, concepts and links."
 allowed-tools: Bash(.claude/skills/kb/kb *), Bash(cat *), Bash(ls *), Bash(find *), Bash(git *), Read, Edit, Write
 metadata:
-  version: 0.7.0
+  version: 0.8.0
 ---
 
 # kb — Morphir Knowledge Base Assistant
 
-Manages `kb/`, the Open Knowledge Format knowledge base. Bundles live under `kb/bundles/`, optionally grouped a level
+Manages `kb/`, the Open Knowledge Format (OKF v0.3) knowledge base. Bundles live under `kb/bundles/`, optionally grouped a level
 deeper. [kb/AGENTS.md](../../../kb/AGENTS.md) is the source of truth for the conventions; this skill automates the
 mechanical parts of following them.
 
@@ -74,8 +74,9 @@ sweep existing prose.
 judgement call.
 
 **Checking the knowledge base.** Run `check`. It reports structural problems (missing `type`, broken links,
-unindexed concepts, frontmatter that does not parse) and provenance drift (commit-pinned sources whose reference
-checkout has moved on). Nothing here touches the network.
+unindexed concepts, frontmatter that does not parse), content past its `stale_after` instant, and provenance drift
+(commit-pinned sources whose reference checkout has moved on). Nothing here touches the network. `--now <instant>` or
+`--date <YYYY-MM-DD>` fixes the moment that staleness is measured at.
 
 → [references/checks.md](references/checks.md) for the catalogue and how to fix each finding.
 
@@ -114,7 +115,8 @@ whose obligations are enforced — most importantly, releasing requires linking 
 
 **Recording a decision.** Architectural decisions are the knowledge base's third register, alongside Intent and
 Capability: past-tense, immutable, and **superseded rather than edited**. `kb decision list` and `kb decision show`
-read them; `kb check` validates their supersession links.
+read them; `kb check` validates their supersession links. In both registers `superseded_by` is the **path** of the
+successor, with `status: deprecated`, as OKF v0.3 defines it.
 
 → [references/decisions.md](references/decisions.md) for the frontmatter, the checks and how to supersede one.
 
@@ -137,10 +139,12 @@ concepts assert — the thing that actually matters in a knowledge base — cann
 ## Rules that the tooling assumes
 
 - A **bundle root** is a directory whose `index.md` carries `okf_version`. That is how bundles are discovered.
-- Only `index.md` and `log.md` are reserved. Every other `.md` file inside a bundle is a concept and needs `type:`.
+- Only `index.md` and `log.md` are reserved. Every other authored `.md` file inside a bundle needs `type:`. OKF v0.3
+  consumers skip a file without one, so this rule is repository policy, not an OKF requirement.
   The reservation stops at a mirror boundary — inside a vendored subtree those names are upstream's own files.
-- A **grouping directory** gets a `README.md` and never an `index.md`. `README.md` inside a bundle is an error.
-- Sub-directory `index.md` files carry **no frontmatter**.
+- A **grouping directory** gets a `README.md` and never an `index.md`. `README.md` inside a bundle is an error, also as
+  repository policy.
+- Sub-directory `index.md` files carry **no frontmatter**, and neither does a `log.md` at any level.
 - Index bullets mirror the target concept's `description`. Changing one means changing the other.
 
 ## Working on the skill itself
@@ -180,7 +184,7 @@ Run the tests:
 mise run kb:test
 ```
 
-80 cases across seven suites, using **kyo-test** — the same framework `langkit` and `kit` use. Mill's script mode
+The suites use **kyo-test** — the same framework `langkit` and `kit` use. Mill's script mode
 exposes no test module (`mill test <script>` does not resolve), so the suite runs through kyo-test's own CLI runner
 as the script's `mainClass`, with `//| resources: [test-resources]` putting the ServiceLoader registry on the
 classpath.
@@ -192,6 +196,9 @@ CI green over untested code.
 That is too quiet to leave to documentation, so `KbMetaSpec` asserts that the registry and the suites defined in
 `KbTests.scala` agree, and names the offender when they do not. The note above is a courtesy; the check is the
 guarantee.
+
+`KbCommandSpec` starts the real command in a subprocess. The other suites call the functions behind the commands, so
+they cannot see a command that is wired up wrongly. `kb check` once exited 0 without checking anything that way.
 
 Cases named *regression* pin behaviour that was once wrong. Add one whenever a bug is found, rather than only fixing
 it.
