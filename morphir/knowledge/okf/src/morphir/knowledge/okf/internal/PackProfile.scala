@@ -10,9 +10,7 @@ import morphir.knowledge.okf.{
   PackOrigin,
   Profile,
   Rule,
-  RuleName,
-  RuleSet,
-  Severity
+  RuleSet
 }
 
 /** A pack as a profile, so that validation runs it as it runs code. */
@@ -37,13 +35,14 @@ private[okf] final class PackProfile(val load: PackLoad) extends Profile:
     val rules = load match
       case PackLoad.Loaded(pack)           => pack.rules.map(PackRules.toRule(_))
       case PackLoad.Invalid(origin, error) =>
-        Chunk(Rule(PackProfile.Invalid, Severity.Error, _ => Chunk(PackProfile.invalid(origin, error))))
+        Chunk(Rule(
+          OwnRule.PackInvalid.name,
+          OwnRule.PackInvalid.severity,
+          _ => Chunk(PackProfile.invalid(origin, error))
+        ))
     Chunk(RuleSet(name, rules))
 
 private[okf] object PackProfile:
-
-  /** The rule that reports a pack that does not parse. */
-  val Invalid: RuleName = RuleName.builtin("rule-pack-invalid")
 
   def invalid(origin: PackOrigin, error: PackError): Issue =
     Issue(FindingSubject.Pack(origin.value), Present(error.line), error.problem.show)

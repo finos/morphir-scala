@@ -2,7 +2,17 @@ package morphir.knowledge.okf.internal
 
 import kyo.*
 import morphir.knowledge.okf.{
-  FieldKey, FindingSubject, KeyDefinition, Profile, ProfileFailure, ProfileHook, RuleName, RuleSet, Severity
+  BundleLabel,
+  FieldKey,
+  FindingSubject,
+  KeyDefinition,
+  Profile,
+  ProfileFailure,
+  ProfileHook,
+  RuleName,
+  RuleSet,
+  Severity,
+  Vocabulary
 }
 
 /** A profile in a finding. */
@@ -14,15 +24,58 @@ private[okf] final case class KeyConflict(place: String, key: String, first: Con
 
 /** What the profiles of a run define for validation, without the hooks that failed. */
 private[okf] final case class Definitions(
-    vocabulary: Chunk[KeyDefinition],
-    bundleKeys: Chunk[KeyDefinition],
+    vocabulary: Chunk[(Contributor, KeyDefinition)],
+    bundleKeys: Chunk[(Contributor, KeyDefinition)],
     ruleSets: Chunk[(Contributor, RuleSet)],
     severities: Map[RuleName, Severity],
-    conflicts: Chunk[KeyConflict],
     failures: Chunk[ProfileFailure]
-)
+):
+
+  /** The definitions of more profiles, which come after these. */
+  def ++(next: Definitions): Definitions =
+    Definitions(
+      vocabulary ++ next.vocabulary,
+      bundleKeys ++ next.bundleKeys,
+      ruleSets ++ next.ruleSets,
+      // The first profile that gives a severity wins.
+      next.severities ++ severities,
+      failures ++ next.failures
+    )
 
 private[okf] object Definitions:
+
+  val empty: Definitions = Definitions(Chunk.empty, Chunk.empty, Chunk.empty, Map.empty, Chunk.empty)
+
+  /**
+   * The definitions of a run.
+   *
+   * @param local
+   *   the definitions that count in one bundle only. A label can be there more than one time.
+   */
+  final case class Scoped(global: Definitions, local: Chunk[(BundleLabel, Definitions)] = Chunk.empty):
+
+    private val all: Definitions = local.map((_, definitions) => definitions).foldLeft(global)(_ ++ _)
+
+    private val ofBundles: Chunk[(BundleLabel, Definitions)] =
+      local.map((label, _) => label).distinct.map(label =>
+        (label, local.collect { case (`label`, definitions) => definitions }.foldLeft(empty)(_ ++ _))
+      )
+
+    def vocabulary: Vocabulary =
+      ofBundles.foldLeft(Vocabulary.okf.withKeys(keys(global.vocabulary), keys(all.bundleKeys))) {
+        case (known, (label, definitions)) => known.withKeys(label, keys(definitions.vocabulary))
+      }
+
+    /** Two bundles can define one key differently, because each definition counts in its own bundle only. */
+    def conflicts: Chunk[KeyConflict] =
+      val inBundles = ofBundles.map((_, definitions) => global ++ definitions)
+      (Definitions.conflicts("bundle key", all.bundleKeys) ++
+        (global +: inBundles).flatMap(scope => Definitions.conflicts("key", scope.vocabulary))).distinct
+
+    def failures: Chunk[ProfileFailure] = all.failures
+
+    private def keys(defined: Chunk[(Contributor, KeyDefinition)]): Chunk[KeyDefinition] =
+      defined.map((_, definition) => definition)
 
   /** The contribution of each profile for one hook. */
   private type Read[A] = Chunk[(profile: Contributor, read: Guard.Contribution[A])]
@@ -39,12 +92,11 @@ private[okf] object Definitions:
     val ruleSets   = each(ProfileHook.RuleSets)(profile => Result.succeed(profile.ruleSets))
     val severities = each(ProfileHook.Severities)(profile => checkedNames(profile.severities))
     Definitions(
-      vocabulary = values(vocabulary).map((_, definition) => definition),
-      bundleKeys = values(bundleKeys).map((_, definition) => definition),
+      vocabulary = values(vocabulary),
+      bundleKeys = values(bundleKeys),
       ruleSets = values(ruleSets),
       // The last entry of a name wins in `toMap`, and the first profile has to win.
       severities = values(severities).map((_, entry) => entry).reverse.toMap,
-      conflicts = conflicts("key", values(vocabulary)) ++ conflicts("bundle key", values(bundleKeys)),
       failures = failures(names) ++ failures(vocabulary) ++ failures(bundleKeys) ++ failures(ruleSets) ++
         failures(severities)
     )

@@ -2,6 +2,7 @@ package morphir.knowledge.okf.internal
 
 import kyo.*
 import morphir.knowledge.okf.{
+  BundleLabel,
   Finding,
   FindingSubject,
   Graph,
@@ -12,26 +13,32 @@ import morphir.knowledge.okf.{
   Report,
   Rule,
   RuleName,
+  RulePlan,
   RuleSet,
   Severity,
   ValidationConfig,
-  ValidationContext,
-  Vocabulary
+  ValidationContext
 }
 
+/**
+ * A rule of a run.
+ *
+ * @param subject
+ *   what the finding is about when the check fails
+ * @param runs
+ *   whether the rule is on for any subject
+ * @param severityIn
+ *   the severity of a finding about a document of a bundle, or about something else. It is absent where the rule is
+ *   off.
+ */
+private[okf] final case class ScheduledRule(
+    subject: FindingSubject,
+    rule: Rule,
+    runs: Boolean,
+    severityIn: Maybe[BundleLabel] => Maybe[Severity]
+)
+
 private[okf] object Engine:
-
-  /** A rule that the engine itself reports. The configuration applies to it as to any other rule. */
-  private final case class OwnRule(name: RuleName, severity: Severity)
-
-  private val RuleFailed      = OwnRule(RuleName.builtin("rule-failed"), Severity.Error)
-  private val ProfileInvalid  = OwnRule(RuleName.builtin("profile-invalid"), Severity.Error)
-  private val ProfileConflict = OwnRule(RuleName.builtin("profile-conflict"), Severity.Error)
-  private val UnknownRule     = OwnRule(RuleName.builtin("validation-config-unknown-rule"), Severity.Warning)
-
-  private val PackInvalid = OwnRule(PackProfile.Invalid, Severity.Error)
-
-  private val OwnRules: Chunk[OwnRule] = Chunk(RuleFailed, ProfileInvalid, ProfileConflict, UnknownRule, PackInvalid)
 
   def run(
       now: Instant,
@@ -41,35 +48,61 @@ private[okf] object Engine:
       profiles: Chunk[Profile]
   ): Report =
     val definitions = Definitions.read(profiles)
-    val graph       = Graph.build(knowledge, profiles)
-    val vocabulary  = Vocabulary.okf.withKeys(definitions.vocabulary, definitions.bundleKeys)
-    val context     = ValidationContext(knowledge, graph, now, vocabulary, config.options)
+    val adjusted    = config.copy(severities = definitions.severities ++ config.severities)
 
-    def findings(name: RuleName, default: Severity, issues: Chunk[Issue]): Chunk[Finding] =
-      if config.disabled.contains(name) then Chunk.empty
+    def schedule(subject: FindingSubject, rule: Rule): ScheduledRule =
+      val severity = if config.disabled.contains(rule.name) then Absent
+      else Present(adjusted.severities.getOrElse(rule.name, rule.severity))
+      ScheduledRule(subject, rule, severity.isDefined, _ => severity)
+
+    val rules = ruleSets.flatMap(_.rules).map(schedule(FindingSubject.Configuration, _)) ++
+      definitions.ruleSets.flatMap((profile, set) => set.rules.map(schedule(profile.subject, _)))
+    report(now, knowledge, rules, adjusted, config, profiles, Definitions.Scoped(definitions))
+
+  def run(now: Instant, knowledge: Knowledge, plan: RulePlan): Report =
+    val merged = plan.merged
+    val found  = report(now, knowledge, merged.rules, plan.config, plan.config, merged.profiles, merged.definitions)
+    Report(plan.findings ++ found.findings)
+
+  /**
+   * @param config
+   *   the configuration for the rules of the engine
+   * @param written
+   *   the configuration of the caller, whose names must be those of rules
+   */
+  private def report(
+      now: Instant,
+      knowledge: Knowledge,
+      rules: Chunk[ScheduledRule],
+      config: ValidationConfig,
+      written: ValidationConfig,
+      profiles: Chunk[Profile],
+      definitions: Definitions.Scoped
+  ): Report =
+    val graph   = Graph.build(knowledge, profiles)
+    val context = ValidationContext(knowledge, graph, now, definitions.vocabulary, config.options)
+
+    def check(scheduled: ScheduledRule): Chunk[Finding] =
+      val name = scheduled.rule.name
+      if !scheduled.runs then Chunk.empty
       else
-        val severity = config.severities.get(name).orElse(definitions.severities.get(name)).getOrElse(default)
-        issues.map(issue => Finding(severity, name, issue.subject, issue.line, issue.message, issue.hint))
-
-    def own(rule: OwnRule, issues: Chunk[Issue]): Chunk[Finding] = findings(rule.name, rule.severity, issues)
-
-    def check(source: FindingSubject, rule: Rule): Chunk[Finding] =
-      if config.disabled.contains(rule.name) then Chunk.empty
-      else
-        Guard.run(rule.check(context)).foldOrThrow(
-          issues => findings(rule.name, rule.severity, issues),
-          error => own(RuleFailed, Chunk(Issue(source, Absent, s"the rule `${rule.name.value}` failed: $error")))
+        Guard.run(scheduled.rule.check(context)).foldOrThrow(
+          issues =>
+            issues.flatMap(issue =>
+              scheduled.severityIn(issue.subject.bundle).toChunk.flatMap(OwnRule.findings(name, _, Chunk(issue)))
+            ),
+          error =>
+            val issue = Issue(scheduled.subject, Absent, s"the rule `${name.value}` failed: $error")
+            OwnRule.RuleFailed.findings(config, Chunk(issue))
         )
 
-    val rules = ruleSets.flatMap(_.rules).map(rule => (FindingSubject.Configuration, rule)) ++
-      definitions.ruleSets.flatMap((profile, set) => set.rules.map(rule => (profile.subject, rule)))
     val failures = definitions.failures ++ knowledge.bundles.flatMap(_.bundle.profileFailures) ++ graph.profileFailures
-    val known    = (OwnRules.map(_.name) ++ rules.map((_, rule) => rule.name)).toSet
+    val known    = (OwnRule.All.map(_.name) ++ rules.map(_.rule.name)).toSet
     Report(
       rules.flatMap(check) ++
-        own(ProfileInvalid, Guard.once(failures).map(invalidProfile)) ++
-        own(ProfileConflict, definitions.conflicts.map(conflict)) ++
-        own(UnknownRule, unknownRules(config, known))
+        OwnRule.ProfileInvalid.findings(config, Guard.once(failures).map(invalidProfile)) ++
+        OwnRule.ProfileConflict.findings(config, definitions.conflicts.map(conflict)) ++
+        OwnRule.UnknownRule.findings(config, unknownRules(written, known))
     )
 
   private def invalidProfile(failure: ProfileFailure): Issue =

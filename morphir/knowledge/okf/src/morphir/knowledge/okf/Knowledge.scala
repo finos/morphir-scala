@@ -40,6 +40,9 @@ final class Knowledge private (val bundles: Chunk[Placed], val strays: Chunk[Sto
   /** Every document that could not be read. */
   def invalidDocuments: Chunk[(Placed, InvalidDocument)] = each(_.invalid)
 
+  /** Only the bundle with this label, for a rule that must see no other documents. */
+  private[okf] def only(label: BundleLabel): Knowledge = new Knowledge(bundle(label).toChunk, Chunk.empty)
+
   private def each[A](select: Bundle => Chunk[A]): Chunk[(Placed, A)] =
     bundles.flatMap(placed => select(placed.bundle).map(item => (placed, item)))
 
