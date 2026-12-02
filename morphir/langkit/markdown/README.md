@@ -64,7 +64,7 @@ other container, so the indented lines after it are still part of the footnote.
 Conformance is measured against each dialect's own published example set, byte-exact through the ScalaTags oracle:
 
 - **CommonMark 0.31.2**: 652 of 652.
-- **GitHub Flavored Markdown 0.29-gfm**: 662 of 663 measured examples, plus nine recorded divergences — nested
+- **GitHub Flavored Markdown 0.29-gfm**: 663 of 663 measured examples, plus nine recorded divergences — nested
   strong-emphasis examples that match no published CommonMark release — and one open gap (`morphir-t3p.8`, an
   escaped pipe inside a code span inside a table cell).
 - **cmark-gfm footnotes**: 3 of 3, from the footnote sections of its `test/extensions.txt`.

@@ -1255,11 +1255,12 @@ private[markdown] object Parser:
    * Where a block's extracted content sits in the source.
    *
    * The content is the line with its marker and surrounding whitespace removed, so locating it in the raw line recovers
-   * the offset. A content string the line does not contain verbatim cannot happen for the forms parsed here, and falls
-   * back to the whole line rather than to a negative offset.
+   * the offset. The raw line is the view: `line.text` has its structural tabs expanded, so an index into it counts
+   * columns and can point past the end of the source. A content string the line does not contain verbatim cannot happen
+   * for the forms parsed here, and falls back to the whole line rather than to a negative offset.
    */
   private def contentSpan(line: Line, content: String): Span =
-    val start = line.text.indexOf(content)
+    val start = line.view.text.indexOf(content)
     if start >= 0 then Span(line.offset + start, content.length)
     else Span(line.offset, line.length)
 

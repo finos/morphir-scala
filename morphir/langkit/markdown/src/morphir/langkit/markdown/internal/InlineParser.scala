@@ -695,7 +695,8 @@ private[markdown] object InlineParser:
           var broken = false
           while !broken && cursor < text.length do
             val char = text.charAt(cursor)
-            if char == '\\' then cursor += 2
+            // A backslash may be the last character, and then there is nothing after it to skip.
+            if char == '\\' then cursor = math.min(cursor + 2, text.length)
             else if char == '(' then { depth += 1; cursor += 1 }
             else if char == ')' then
               if depth == 0 then broken = true
