@@ -631,11 +631,13 @@ object KbApp extends CommandsEntryPoint:
   object CheckCmd extends KyoCommand[CheckOpts]:
     override def name = "check"
     run { (o: CheckOpts) =>
-      for
+      val program: Unit < (Async & Abort[Throwable]) = for
         root <- KbCli.resolveKb(o.common.kb)
         kb <- KbStore.load(root)
         refsCandidate = o.refs.map(KbCli.at).getOrElse(Path((root.parts.dropRight(1) :+ ".refs")*))
-        refsPresent <- if o.noProvenance then (false: Boolean < (Sync & Abort[Throwable])) else refsCandidate.exists
+        refsPresent <-
+          if o.noProvenance then (false: Boolean < (Sync & Abort[Throwable]))
+          else Path.runReadOnly(refsCandidate.exists)
         core <- KbCheck.run(kb, Option.when(refsPresent)(refsCandidate), LocalDate.now(), o.allowDangling)
         sync <- KbCli.allSyncFindings(kb, refsCandidate, refsPresent)
         findings = (core ++ sync).sortBy(f => (f.severity.ordinal, f.path, f.line.getOrElse(0)))
@@ -647,6 +649,7 @@ object KbApp extends CommandsEntryPoint:
           if errs > 0 || (o.strict && warns > 0) then Sync.defer(java.lang.System.exit(1))
           else ((): Unit < (Sync & Abort[Throwable]))
       yield ()
+      program
     }
 
   object NewBundleCmd extends KyoCommand[NewBundleOpts]:
