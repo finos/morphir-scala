@@ -37,21 +37,28 @@ object OkfPath:
    *   whether the bundle has a file at a path that starts with `/`, as [[PathResolution.InBundle]] holds it
    */
   def resolve(from: String, value: String, declared: Maybe[String], exists: String => Boolean): PathResolution =
-    val path = decode(value.takeWhile(char => char != '#' && char != '?'))
+    locate(from, value) match
+      case PathResolution.InBundle(found) if !exists(found) && allowsRootFallback(declared) && isRelative(value) =>
+        fromDirectory(Nil, pathOf(value)) match
+          case PathResolution.InBundle(rooted) if exists(rooted) => PathResolution.RootFallback(rooted)
+          case _                                                 => PathResolution.InBundle(found)
+      case resolved => resolved
+
+  /** Resolves a link destination or a path field value by the rules of §6 alone, without the fallback of §12.1. */
+  private[okf] def locate(from: String, value: String): PathResolution =
     if hasScheme(value) then PathResolution.External(value)
-    else if path.isEmpty then fromDirectory(Nil, from)
-    else if value.startsWith("/") then fromDirectory(Nil, path)
-    else
-      fromDirectory(segments(from).dropRight(1), path) match
-        case PathResolution.InBundle(found) if !exists(found) && allowsRootFallback(declared) =>
-          fromDirectory(Nil, path) match
-            case PathResolution.InBundle(rooted) if exists(rooted) => PathResolution.RootFallback(rooted)
-            case _                                                 => PathResolution.InBundle(found)
-        case resolved => resolved
+    else if pathOf(value).isEmpty then fromDirectory(Nil, from)
+    else if value.startsWith("/") then fromDirectory(Nil, pathOf(value))
+    else fromDirectory(segments(from).dropRight(1), pathOf(value))
+
+  /** The decoded path of a URI reference, without its query and its fragment. */
+  private[okf] def pathOf(value: String): String = decode(value.takeWhile(char => char != '#' && char != '?'))
+
+  private def isRelative(value: String): Boolean = pathOf(value).nonEmpty && !value.startsWith("/")
 
   private val Scheme = """[A-Za-z][A-Za-z0-9+.-]*:.*""".r
 
-  private def hasScheme(value: String): Boolean = Scheme.matches(value)
+  private[okf] def hasScheme(value: String): Boolean = Scheme.matches(value)
 
   private val Version = """(\d{1,9})\.(\d{1,9})""".r
 

@@ -40,6 +40,11 @@ object StorePath:
     /** Whether `other` is this path or is below it. */
     def encloses(other: StorePath): Boolean = path.isEmpty || other == path || other.startsWith(s"$path/")
 
+    /** The directories above this path, the store itself included. */
+    private[okf] def ancestors: Chunk[StorePath] =
+      val segments = OkfPath.segments(path)
+      Chunk.from(segments.indices.map(length => segments.take(length).mkString("/")))
+
     /** The path at `relative` from this directory. It is absent when it is above the root of the store. */
     private[okf] def resolve(relative: String): Maybe[StorePath] = normalize(s"$path/$relative")
 

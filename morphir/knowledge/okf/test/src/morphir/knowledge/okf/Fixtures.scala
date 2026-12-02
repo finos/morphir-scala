@@ -10,6 +10,8 @@ object Fixtures:
       case Result.Success(value) => value
       case other                 => throw IllegalStateException(s"expected a success, got $other")
 
+  def found[A](value: Maybe[A]): A = value.getOrElse(throw IllegalStateException("expected a value"))
+
   def label(text: String): BundleLabel = get(BundleLabel.parse(text))
 
   def store(text: String): StorePath = get(StorePath.parse(text))

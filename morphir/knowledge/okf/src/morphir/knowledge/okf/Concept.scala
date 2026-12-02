@@ -1,6 +1,7 @@
 package morphir.knowledge.okf
 
 import kyo.*
+import morphir.knowledge.okf.internal.{KeyLines, MarkdownText}
 import morphir.langkit.markdown.{MD, MdNode, YamlDocText}
 
 /**
@@ -38,17 +39,33 @@ final case class Concept(
 
   /** Every footnote reference in the body, in source order, with the source it cites (§5.1). */
   def citations: Chunk[Citation] =
-    def referencesIn(node: MdNode): Chunk[MdNode.FootnoteReference] =
-      node match
-        case reference: MdNode.FootnoteReference => Chunk(reference)
-        case other                               => other.childNodes.flatMap(referencesIn)
-    referencesIn(body).map { reference =>
+    MarkdownText.descendants(body).collect { case reference: MdNode.FootnoteReference =>
       val source = Maybe.fromOption(frontmatter.sources.find(_.id.contains(reference.label)))
-      Citation(reference.label, reference.span.map(span => lineOf(span.start)), source)
+      Citation(reference.label, reference.span.map(span => lineOf(span.offset)), source)
     }
 
   /** The sources that the body cites, each once, in order of first reference. */
   def citedSources: Chunk[SourceRef] = citations.flatMap(_.source.toChunk).distinct
+
+  /**
+   * The line of the file that holds a top-level frontmatter key. When the key is there twice, it is the line of the
+   * second one, whose value counts. It is absent when the frontmatter is written as one flow mapping (`{ type: Table
+   * }`).
+   */
+  def lineOfKey(key: String): Maybe[Int] = Maybe.fromOption(keyLines.get(key))
+
+  private lazy val keyLines: Map[String, Int] =
+    // The text starts on the line after the opening fence.
+    frontmatterText.map(text => KeyLines.read(text.unwrap)).getOrElse(Map.empty).map((key, line) => (key, line + 1))
+
+  /**
+   * The links of the body in document order: inline links, reference-style links and autolinks (OKF v0.3 §6.1). Images
+   * and text in code are not links.
+   */
+  lazy val links: Chunk[Link] =
+    MarkdownText.descendants(body).collect { case link @ MdNode.Link(url, _, children, _) =>
+      Link(MarkdownText.plain(children), url, link.span.map(span => lineOf(span.offset)))
+    }
 
   /** The text between the frontmatter fences, so that a writer can keep the values that it does not change (§4). */
   def frontmatterText: Maybe[YamlDocText] =

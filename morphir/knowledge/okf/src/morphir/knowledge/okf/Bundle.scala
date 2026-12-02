@@ -55,9 +55,7 @@ final case class Bundle(
   def document(path: String): Maybe[Concept] = Maybe.fromOption(byPath.get(path.stripPrefix("/")))
 
   /** Whether the bundle has a file at a bundle path, with or without a leading `/`. The file can be unreadable. */
-  def contains(path: String): Boolean =
-    val relative = path.stripPrefix("/")
-    byPath.contains(relative) || otherPaths.contains(relative)
+  def contains(path: String): Boolean = containsDocument(path) || containsAsset(path)
 
   /**
    * Resolves the value of a path field in the file at `from`, against the files and the version of this bundle (§6).
@@ -68,7 +66,17 @@ final case class Bundle(
   private lazy val byPath: Map[String, Concept] =
     documents.map(document => (document.path.stripPrefix("/"), document)).toMap
 
-  private lazy val otherPaths: Set[String] = (invalid.map(_.path) ++ assets).map(_.stripPrefix("/")).toSet
+  private lazy val invalidPaths: Set[String] = invalid.map(_.path.stripPrefix("/")).toSet
+
+  private lazy val assetPaths: Set[String] = assets.map(_.stripPrefix("/")).toSet
+
+  private[okf] def paths: Chunk[String] = documents.map(_.path) ++ invalid.map(_.path) ++ assets
+
+  private[okf] def containsAsset(path: String): Boolean = assetPaths.contains(path.stripPrefix("/"))
+
+  private[okf] def containsDocument(path: String): Boolean =
+    val relative = path.stripPrefix("/")
+    byPath.contains(relative) || invalidPaths.contains(relative)
 
 object Bundle:
 
