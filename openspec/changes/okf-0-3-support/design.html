@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>okf-0-3-support: design</title>
+<meta name="color-scheme" content="light dark">
+<style>
+:root { color-scheme: light dark; --bg: #fafafa; --fg: #18212f; --muted: #526071;
+  --line: #cbd5e1; --panel: #eef2f6; --link: #075caa; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #111827; --fg: #e5e7eb; --muted: #b0bdce;
+    --line: #475569; --panel: #1e293b; --link: #8cc8ff; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 1rem/1.6 system-ui, sans-serif; }
+main { max-width: 70rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+h1, h2, h3 { line-height: 1.25; overflow-wrap: anywhere; }
+h2 { margin-top: 2rem; border-bottom: 1px solid var(--line); padding-bottom: .4rem; }
+a { color: var(--link); }
+a:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
+.meta { color: var(--muted); }
+.toc, pre, details { background: var(--panel); border: 1px solid var(--line);
+  border-radius: .4rem; padding: 1rem; }
+code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+pre { overflow-x: auto; } pre code { overflow-wrap: normal; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border: 1px solid var(--line); padding: .6rem; text-align: left;
+  overflow-wrap: anywhere; }
+svg { max-width: 100%; height: auto; }
+svg text { fill: var(--fg); font: 13px system-ui, sans-serif; }
+svg .box { fill: var(--panel); stroke: var(--line); }
+svg .arrow { stroke: var(--muted); fill: none; marker-end: url(#head); }
+@media print { main { max-width: none; padding: 0; } pre, tr { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main>
+<h1>okf-0-3-support: design</h1>
+<p class="meta">OpenSpec change | 2026-12-01 | proposed | beads <code>morphir-kvu</code></p>
+
+<nav class="toc" aria-label="Contents">
+<ul>
+<li><a href="#context">Context</a></li>
+<li><a href="#goals">Goals and non-goals</a></li>
+<li><a href="#decisions">Decisions</a>
+  <ul>
+  <li><a href="#okf-1">OKF-1. Two-stage frontmatter decoding</a></li>
+  <li><a href="#okf-2">OKF-2. Bundle shape: metadata, documents, skipped files and assets</a></li>
+  <li><a href="#okf-3">OKF-3. Typed lifecycle values</a></li>
+  <li><a href="#okf-4">OKF-4. Path fields resolve with one rule</a></li>
+  <li><a href="#okf-5">OKF-5. The OKF body dialect is the library's own profile</a></li>
+  <li><a href="#md-1">MD-1. Footnotes branch at block parse and inline parse</a></li>
+  <li><a href="#md-2">MD-2. mdast-style nodes, definitions in place</a></li>
+  <li><a href="#md-3">MD-3. The fold numbers footnotes, writers render them</a></li>
+  <li><a href="#md-4">MD-4. Conformance against vendored cmark-gfm examples</a></li>
+  <li><a href="#kb-1">KB-1. The kb tooling keeps its own model</a></li>
+  <li><a href="#kb-2">KB-2. stale_after as an instant in kb</a></li>
+  <li><a href="#reg-1">REG-1. Register superseded_by becomes a path</a></li>
+  <li><a href="#kb-3">KB-3. README and untyped files stay errors, with new wording</a></li>
+  </ul>
+</li>
+<li><a href="#risks">Risks and trade-offs</a></li>
+<li><a href="#migration">Migration plan</a></li>
+<li><a href="#open-questions">Open questions</a></li>
+</ul>
+</nav>
+
+<h2 id="context">Context</h2>
+<p>See <a href="proposal.md">proposal.md</a> for the motivation. The requirements are in
+<a href="specs/okf-consumption/spec.md">specs/okf-consumption</a>,
+<a href="specs/markdown-footnotes/spec.md">specs/markdown-footnotes</a> and
+<a href="specs/knowledge-base-conformance/spec.md">specs/knowledge-base-conformance</a>.</p>
+<p>Observed state:</p>
+<ul>
+<li><code>morphir.knowledge.okf</code> is a Kyo module on JVM, JS and Native. <code>Concept.parse</code> uses the
+langkit Markdown parser with <code>withYamlFrontmatter</code>, then decodes the raw YAML text with
+<code>Yaml.decode[Frontmatter]</code> from <code>kyo-schema-yaml</code>. That decode is all-or-nothing: if one
+field has an unexpected shape (a scalar <code>tags</code>, for example), the concept fails.</li>
+<li><code>Bundle.parse(slug, files: Map[String, String])</code> requires a root <code>index.md</code> that carries
+<code>okf_version</code>. It parses every other key as a concept.</li>
+<li>The <code>kb</code> skill (<code>.claude/skills/kb</code>) is a separate scala-cli program with its own
+SnakeYAML-backed model (<code>KbModel</code>). It does not depend on the library.</li>
+<li>Four intent records carry <code>superseded_by: &lt;id&gt;</code>. No decision record does yet.</li>
+<li>The kb's date-only <code>stale_after</code> values (37 of them) stay valid under v0.3 §13.2.</li>
+<li><code>Concept.parse</code> uses <code>MdProfile.commonmark.withYamlFrontmatter</code>, so it reads bodies with
+no GFM tables and no footnotes.</li>
+<li><code>morphir-langkit-markdown</code> has no footnote support. Its extensions are an <code>MdExtension</code>
+enum, and <code>MdExtension.gfm</code> is <code>values.toSet</code>, so a new case would join the GFM profile
+silently. A profile-dependent construct branches at the earliest stage that can record it (decision 0015, module
+<code>CONTRIBUTING.md</code>).</li>
+<li>Markdown reaches the AST by two paths that must agree: <code>Parser</code> builds it directly, and
+<code>CstParser</code> then <code>Lower</code> builds it through the CST. Both collect link reference definitions
+before they parse any inline content, so a reference can come before its definition.</li>
+<li><code>Compiler[Out]</code> is a per-node algebra that <code>MarkdownFold</code> drives bottom-up. The ScalaTags
+and kyo-ui writers implement it. The Markdown writer (<code>MdWriter</code>) walks the AST itself.</li>
+</ul>
+
+<h2 id="goals">Goals and non-goals</h2>
+<p><strong>Goals:</strong> the library obeys every v0.3 consumer MUST that applies to what it reads today. The kb
+tooling writes and checks v0.3 bundles. The knowledge base declares v0.3 and has no key whose meaning conflicts
+with v0.3.</p>
+<p><strong>Non-goals:</strong></p>
+<ul>
+<li>A producer or writer in the library. It has none today, so the MUST to keep unknown keys on re-serialization has
+nothing to apply to. The raw frontmatter text is kept so a later writer can meet it (see <a href="#okf-1">OKF-1</a>).</li>
+<li>Trust tiers (§5.3), attested computations (§10) and link-graph building (§6.4) in the library. None is read today.
+Their keys are accepted as unknown-but-kept values.</li>
+<li>Filesystem loading in the library. <code>Bundle.parse</code> stays in-memory.</li>
+<li>Making the kb tooling depend on the library (<a href="#kb-1">KB-1</a>).</li>
+<li>GitHub's other unspecified Markdown additions (alerts, math, mentions). Intent 0035 keeps them unresolved.</li>
+<li>Inline footnotes (<code>^[text]</code>, a Pandoc form). cmark-gfm does not support them, and OKF names only the
+<code>[^label]</code> form.</li>
+<li>Making <code>kb check</code> use footnotes as source citations. The library exposes cited sources; the kb tooling
+does not use them yet.</li>
+</ul>
+
+<h2 id="decisions">Decisions</h2>
+<p>The worked example below is the bundle from the <code>okf-consumption</code> Purpose. It is followed through the
+library and then through <code>kb check</code>.</p>
+<pre><code class="language-console">acme/
+  index.md            # no frontmatter
+  orders.md           # type: Table, tags: sales, stale_after: 2026-09-23, x-acme-owner: team:data
+  old-orders.md       # type: Table, status: deprecated, superseded_by: orders.md
+  README.md           # no frontmatter
+  diagram.png
+  .drafts/x.md        # type: Playbook
+</code></pre>
+
+<svg viewBox="0 0 760 150" role="img" aria-labelledby="flow-title">
+<title id="flow-title">Reading one bundle file: classify the path, parse Markdown, decode frontmatter in two stages, then sort into the bundle</title>
+<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+<rect class="box" x="10" y="45" width="130" height="60" rx="6"/><text x="75" y="70" text-anchor="middle">path</text><text x="75" y="90" text-anchor="middle">dot? .md? reserved?</text>
+<rect class="box" x="180" y="45" width="130" height="60" rx="6"/><text x="245" y="70" text-anchor="middle">Markdown parse</text><text x="245" y="90" text-anchor="middle">raw YAML text</text>
+<rect class="box" x="350" y="45" width="150" height="60" rx="6"/><text x="425" y="70" text-anchor="middle">YAML → generic value</text><text x="425" y="90" text-anchor="middle">normalize (§11.2)</text>
+<rect class="box" x="540" y="45" width="100" height="60" rx="6"/><text x="590" y="70" text-anchor="middle">typed</text><text x="590" y="90" text-anchor="middle">Frontmatter</text>
+<rect class="box" x="670" y="45" width="80" height="60" rx="6"/><text x="710" y="80" text-anchor="middle">Bundle</text>
+<path class="arrow" d="M140,75 L178,75"/><path class="arrow" d="M310,75 L348,75"/><path class="arrow" d="M500,75 L538,75"/><path class="arrow" d="M640,75 L668,75"/>
+<text x="75" y="130" text-anchor="middle">asset / excluded</text><path class="arrow" d="M75,105 L75,118"/>
+</svg>
+<p><strong>Figure 1:</strong> How one file of a bundle is read.</p>
+
+<h3 id="okf-1">OKF-1. Two-stage frontmatter decoding</h3>
+<p>Typed decoding cannot obey §11.2 by itself. <code>tags: sales</code> is a string where the type wants a list, and
+<code>description:</code> is a null where the type wants a string. The library therefore decodes the raw text in two
+stages:</p>
+<ol>
+<li>Decode the text to a generic YAML value (<code>kyo.Structure.Value</code>, from the <code>kyo-schema</code>
+already on the classpath). If the top level is not a mapping, fail with <code>OkfError.InvalidFrontmatter</code>,
+naming the path.</li>
+<li>Normalize the known keys, then read them into the typed <code>Frontmatter</code>. Normalizing does three things.
+It drops nulls, empty strings and empty lists. It wraps a lone item in a one-item list for <code>tags</code>,
+<code>sources</code>, <code>verified</code> and <code>parameters</code>. It removes <code>sources</code> entries that
+have no <code>resource</code> and records one <code>OkfWarning</code> for each.</li>
+</ol>
+<p>Unknown keys are not removed. <code>Frontmatter</code> gets <code>extensions: Map[String, Structure.Value]</code>,
+which holds every top-level key the library does not model. <code>Concept</code> keeps the raw
+<code>YamlDocText</code>, so a future writer can make a minimal edit. For <code>orders.md</code>,
+<code>tags == Chunk("sales")</code> and <code>extensions("x-acme-owner")</code> is the string
+<code>team:data</code>.</p>
+<p>Unknown keys nested inside a modelled mapping (for example <code>x-acme-score</code> in a <code>sources</code>
+entry) are accepted and dropped from the typed view. They stay in the raw text. The spec requires only that they do
+not cause a rejection.</p>
+<p><em>Alternatives:</em> (a) Keep one typed decode and write custom <code>Schema</code> instances for lenient lists.
+That does not cover null-as-absent for every field, and every new field would need the same care. (b) Hand-write the
+whole reader over the generic value and drop the derived <code>Schema</code>. That is possible, but the derived
+schema still documents the shape and costs nothing. Stage 2 uses it where the normalized value already has the right
+shape.</p>
+<p><em>Assumption to check first (task 2.1):</em> <code>kyo-schema-yaml</code> can decode to
+<code>Structure.Value</code> and decode a <code>Structure.Value</code> to a derived type on JVM, JS and Native. If
+it cannot, stage 2 becomes a hand-written reader over the generic value (alternative b). The specs and tasks do not
+change.</p>
+
+<h3 id="okf-2">OKF-2. Bundle shape: metadata, documents, skipped files and assets</h3>
+<pre><code class="language-scala">final case class BundleMetadata(
+    okfVersion: Maybe[String] = Absent,
+    title: Maybe[String] = Absent,
+    description: Maybe[String] = Absent,
+    license: Maybe[String] = Absent
+) derives CanEqual
+
+final case class Bundle(
+    slug: String,
+    metadata: BundleMetadata,
+    index: Maybe[Concept],
+    logs: Chunk[Concept] = Chunk.empty,
+    subIndexes: Chunk[Concept] = Chunk.empty,
+    concepts: Chunk[Concept] = Chunk.empty,
+    skipped: Chunk[Concept] = Chunk.empty,  // .md, not reserved, no non-empty `type`
+    assets: Chunk[String] = Chunk.empty,    // bundle-relative paths
+    invalid: Chunk[InvalidDocument] = Chunk.empty  // .md whose frontmatter is not a YAML mapping
+) derives CanEqual
+
+final case class InvalidDocument(path: String, error: OkfError) derives CanEqual
+
+object Bundle:
+  def parse(slug: String, files: Map[String, String], assetPaths: Iterable[String] = Nil): Result[OkfError, Bundle]
+</code></pre>
+<p><code>Bundle.parse</code> no longer fails because of one document. A document with frontmatter that is not a
+mapping goes into <code>invalid</code>, with its error, and the other documents are read as usual.
+<code>Concept.parse</code>, which reads one document, still fails on it. A validator therefore always receives the
+whole bundle, and it can report <code>frontmatter-invalid</code> next to its other findings. mission-control keeps
+metadata errors on the document for the same reason. A Markdown parse failure (<code>OkfError.Markdown</code>) goes
+into <code>invalid</code> in the same way.</p>
+<p><code>Bundle.okfVersion</code> moves into <code>metadata</code>. <code>OkfError.MissingBundleIndex</code> is
+removed. <code>Concept</code> keeps its name and remains "one parsed Markdown file". A new
+<code>DocKind.Skipped</code> marks a file that is not a concept, and <code>DocKind.of</code> becomes
+<code>DocKind.classify(path, frontmatter)</code>, because the kind now depends on <code>type</code>.</p>
+<p>The assets are the <code>assetPaths</code> plus every key in <code>files</code> that does not end in
+<code>.md</code>. A separate parameter exists because binary assets have no <code>String</code> content. Every path
+that has a segment starting with <code>.</code> is dropped before classification. In the example, <code>concepts</code>
+holds <code>orders.md</code> and <code>old-orders.md</code>, <code>skipped</code> holds <code>README.md</code>,
+<code>assets</code> holds <code>diagram.png</code>, and <code>.drafts/x.md</code> does not appear.</p>
+<p><em>Alternatives:</em> renaming <code>Concept</code> to <code>Document</code> describes skipped files better. It
+would also break every caller a second time for no gain in behaviour, so it is deferred. Dropping skipped files
+silently would hide authoring mistakes from a validator, and §3.2 says validators SHOULD warn about them.</p>
+
+<h3 id="okf-3">OKF-3. Typed lifecycle values</h3>
+<pre><code class="language-scala">enum Status derives CanEqual:
+  case Draft, Stable, Deprecated
+  case Other(raw: String)          // kept, never current (§5.4)
+
+enum StaleAfter derives CanEqual:
+  case At(instant: kyo.Instant)
+  case Malformed(raw: String)      // never fresh (§5.5)
+</code></pre>
+<p><code>Frontmatter.status</code> is <code>Maybe[Status]</code>, and <code>Concept.effectiveStatus</code> reads
+absent as <code>Stable</code>. Parsing of <code>stale_after</code> uses <code>kyo.Instant.parse</code>, which is in
+<code>kyo-data</code> and works on all three platforms. A <code>YYYY-MM-DD</code> value gets the suffix
+<code>T00:00:00Z</code> before it is parsed. A date-time without an offset is <code>Malformed</code>.
+<code>Concept.isStale(now)</code> returns true for <code>Malformed</code>. For <code>orders.md</code>, the value is
+<code>At(2026-09-23T00:00:00Z)</code>.</p>
+<p><em>Alternative:</em> <code>java.time</code> would need <code>scala-java-time</code> on JS and Native, which is a
+new dependency. <code>kyo.Instant</code> avoids it.</p>
+
+<h3 id="okf-4">OKF-4. Path fields resolve with one rule</h3>
+<p><code>superseded_by</code> is a <code>Maybe[String]</code> in the frontmatter. One resolver gives a typed result,
+so that every caller (the graph, lifecycle rules, <code>path-field-v02-fallback</code>) can see how a value
+resolved:</p>
+<pre><code class="language-scala">enum PathResolution derives CanEqual:
+  case InBundle(path: String)         // normalized, bundle-rooted; may not exist
+  case RootFallback(path: String)     // §12.1: found only from the bundle root
+  case Escapes(path: String)          // climbs above the bundle root; kept as written after normalizing
+  case External(uri: String)          // has a URI scheme
+
+object OkfPath:
+  def resolve(from: String, value: String, declared: Maybe[String], exists: String =&gt; Boolean): PathResolution
+</code></pre>
+<p>A leading <code>/</code> means the bundle root. Any other value resolves from the file's directory, so
+<code>old-orders.md</code> resolves to <code>InBundle("/orders.md")</code>. The fallback is tried only when the
+bundle declares 0.2 or earlier, or nothing. The value must also have no leading <code>/</code>, must not exist from the
+file's directory, and must exist from the root. The reading under v0.3 stays the default. <code>exists</code> is a
+function, so the resolver stays pure and works before a whole bundle is in memory. <code>Bundle</code> passes its own
+path set.</p>
+
+<h3 id="okf-5">OKF-5. The OKF body dialect is the library's own profile</h3>
+<p>§4.2 is OKF's rule, not Markdown's, so the profile that encodes it lives in the OKF library:</p>
+<pre><code class="language-scala">object Okf:
+  /** OKF v0.3 §4.2: CommonMark, GFM tables and footnotes; frontmatter delimits the concept. */
+  val markdownProfile: MdProfile =
+    MdProfile.commonmark.withYamlFrontmatter.withExtensions(Set(MdExtension.Tables, MdExtension.Footnotes))
+</code></pre>
+<p><code>Concept.parse</code> uses it, and a caller that renders a concept body can parse with the same profile.
+<em>Alternative:</em> an <code>MdProfile.okf</code> in langkit would make a general Markdown library name one
+knowledge format, and would have to change whenever OKF does.</p>
+<p>Citations (§5.1) come from the parsed body. One occurrence view serves the library and the later validation
+rules:</p>
+<pre><code class="language-scala">final case class Citation(label: String, line: Int, source: Maybe[SourceRef]) derives CanEqual
+// Concept.citations: Chunk[Citation]      every footnote reference, in source order
+// Concept.citedSources: Chunk[SourceRef]  distinct matched sources, in order of first reference
+</code></pre>
+<p><code>label</code> is the reference as written. It is matched to the first <code>sources[].id</code> that is equal
+to it exactly, case-sensitively, as mission-control does. The Markdown label normalization is not used here, because
+it would merge distinct source ids such as <code>Q3</code> and <code>q3</code>. A citation without a source is an
+ordinary footnote. The <code>citation-unresolved</code> rule in <code>okf-validation-engine</code> reads its line from
+this view.</p>
+
+<h3 id="md-1">MD-1. Footnotes branch at block parse and inline parse</h3>
+<p>A footnote needs two decisions, and each is made at the earliest stage that can record it:</p>
+<ul>
+<li><strong>Block parse</strong> decides that <code>[^q3]: …</code> opens a footnote definition and emits a
+definition fragment. It is a container block, like a list item: its content is the rest of the first line, plus
+following lines indented at least four columns, plus lazy paragraph continuation. The existing
+<code>ContainerCursor</code> machinery handles the indentation. The block parser checks the footnote form
+<em>before</em> the link reference definition form. With the extension off, the line goes where it goes today.</li>
+<li><strong>Inline parse</strong> decides that <code>[^q3]</code> is a reference, because it alone can see the
+whole set of definitions. Both AST paths already collect link definitions before inline content. Each path now also
+collects a map from each normalized footnote label to the label as the definition writes it. The inline parser
+receives that map next to the link definitions. When a closing <code>]</code> is found, the parser follows
+cmark-gfm's order (<code>inlines.c</code>, <code>handle_close_bracket</code>):
+  <ol>
+  <li>inline link <code>(…)</code></li>
+  <li>full or collapsed reference link</li>
+  <li>footnote reference, when the bracket text starts with <code>^</code> and a definition matches</li>
+  <li>shortcut reference link</li>
+  </ol>
+<code>[^note](/target)</code> therefore stays a link. A <code>[^label]</code> with no matching label falls through
+to the existing bracket handling, so <code>[^nope]</code> stays text exactly as it does today.</li>
+</ul>
+<p>The switch is <code>MdExtension.Footnotes</code>, with <code>specTag</code> <code>footnotes</code> (cmark-gfm's
+registered extension name). <code>MdExtension.gfm</code> changes from <code>values.toSet</code> to an explicit set of
+the five specified extensions, so <code>MdProfile.gfm</code> does not change.</p>
+<p>Labels are normalized with the function link labels use (case fold, whitespace collapsed). A reference keeps its
+label as written for writing, and the definition's label for rendering (<a href="#md-2">MD-2</a>). The CST records both constructs with spans, and the
+<code>Parser</code>-versus-<code>Lower</code> agreement tests cover footnotes.</p>
+
+<h3 id="md-2">MD-2. mdast-style nodes, definitions in place</h3>
+<pre><code class="language-scala">final case class FootnoteDefinition(label: String, children: Chunk[FlowContent], meta: MdMeta = MdMeta.empty)
+    extends MdNode   // joins FlowContent
+final case class FootnoteReference(label: String, identifier: String, meta: MdMeta = MdMeta.empty)
+    extends MdNode   // joins PhrasingContent; label as written, identifier = the definition's label
+</code></pre>
+<p>These follow mdast's <code>footnoteDefinition</code> and <code>footnoteReference</code>, which also keep the
+written label and the identifier apart. The Markdown writer writes <code>label</code>, so a round trip keeps the
+author's spelling. Renderers use <code>identifier</code>, because cmark-gfm takes the definition's spelling for the
+reference <code>id</code>, the <code>href</code> and the back link (<code>html.c</code>). A definition stays where
+the author wrote it. The Markdown writer can then write it back in place, and the AST holds no derived state.
+<code>MdCstNode</code> gains matching kinds, <code>dsl</code> gains <code>footnote(label)(…)</code> and
+<code>footnoteRef(label)</code>, and <code>trees</code> exposes both kinds to queries.</p>
+<p><em>Alternative:</em> a <code>footnotes</code> field on <code>Root</code>, like frontmatter. Frontmatter has its own
+field because it is legal only at document start. A footnote definition is legal anywhere, so a field would lose its
+position and break the writer round-trip.</p>
+
+<h3 id="md-3">MD-3. The fold numbers footnotes, writers render them</h3>
+<p>cmark-gfm's output depends on the whole document: numbers in order of first reference, an <code>-n</code> suffix
+on repeated references, a back link for each reference, and unreferenced definitions left out. A per-node
+<code>Compiler</code> cannot know any of that, so <code>MarkdownFold</code> works it out in one pre-pass over the
+AST. It then calls the writer with plain values:</p>
+<pre><code class="language-scala">// Compiler[Out] additions
+def footnoteReference(identifier: String, number: Int, occurrence: Int): Out
+def footnoteItem(identifier: String, number: Int, references: Int, blocks: Chunk[Out], lastParagraph: Maybe[Chunk[Out]]): Out
+def footnotes(items: Chunk[Out]): Out
+</code></pre>
+<p>The fold compiles a definition where it occurs to nothing. After the body, if any definition is referenced, it
+appends <code>footnotes(items)</code> as the last child passed to <code>root</code>. cmark-gfm puts the back links
+inside the last paragraph of an item. When an item ends in a paragraph, the fold therefore passes that paragraph's
+compiled inline content as <code>lastParagraph</code> and leaves it out of <code>blocks</code>. A writer then owns all
+of the markup and none of the counting. The ScalaTags writer reproduces cmark-gfm's attributes exactly, including
+<code>data-footnote-ref</code>, <code>data-footnote-backref-idx</code>, the <code>aria-label</code> and the
+percent-encoded label. The kyo-ui writer renders the same structure with its own elements.</p>
+<p><em>Alternatives:</em> (a) Store numbers on the AST nodes during lowering. Any AST edit would then make them
+stale. (b) Let each writer do its own pre-pass. That repeats one counting rule in every writer, and the module's rule
+is that the algebra keeps writers in agreement.</p>
+
+<h3 id="md-4">MD-4. Conformance against vendored cmark-gfm examples</h3>
+<p>No specification defines footnotes. cmark-gfm is GitHub's implementation, and its <code>test/extensions.txt</code>
+has three footnote examples, under the sections <em>Footnotes</em>, <em>When a footnote is used multiple times</em>
+and <em>Footnote reference labels are href escaped</em>. The file is vendored byte-identical at commit
+<code>63dd7b72e0b785a967cb2f760e22e4e5e45bcd4b</code> as <code>cmark-gfm-extensions.txt</code>, with a row in
+<code>specs/README.md</code>. The file's example fences carry no extension tag, so <code>markdownConformanceFixtures</code>
+(<code>testing.mill</code>) gets a section filter that derives <code>cmark-gfm-footnotes.json</code> from those three
+sections and tags each entry <code>footnotes</code>. As with the GFM fixtures, the JSON is never committed.
+<code>conformance-baselines.json</code> gets an entry for profile <code>cmark-gfm footnotes</code>, with
+<code>passing: 3, total: 3</code>, and <code>ConformanceTests.profileOf</code> maps that profile to CommonMark plus
+footnotes. cmark-gfm's <code>regression.txt</code> footnote cases are not vendored. Unit tests cover the same edge cases
+(empty definition, definition inside a list or block quote, reference inside a link text).</p>
+<p>The parser's shape changes, so the JMH benchmarks run before and after on one machine (module
+<code>CONTRIBUTING.md</code>). The construct benchmarks that do not use footnotes must not move.</p>
+
+<h3 id="kb-1">KB-1. The kb tooling keeps its own model</h3>
+<p>The kb skill runs as a scala-cli script on the JVM, with no dependency on repository modules. Making it use the
+library would tie the skill's start-up to a Mill build of three modules. The changes are small and local
+(<code>KbModel.Known</code>, a date parser, two checks), so each side gets its own small edit. Shared test inputs (the
+§11.2 cases) keep the two in agreement.</p>
+
+<h3 id="kb-2">KB-2. stale_after as an instant in kb</h3>
+<p>SnakeYAML resolves an unquoted timestamp to <code>java.util.Date</code>, and <code>KbModel</code> turns that back
+into a <code>LocalDate</code> string. Two facts make it wrong to change that conversion:</p>
+<ul>
+<li>the register dates (<code>created</code>, <code>state_since</code>, <code>decided</code>) and a
+<code>KbTests</code> regression depend on it;</li>
+<li>SnakeYAML also turns an offset-free <code>2026-09-23T10:00:00</code> into a UTC <code>Date</code>, so the
+malformed value would pass.</li>
+</ul>
+<p>The fix is at the source. <code>KbStore.parseFrontmatter</code> builds SnakeYAML with a resolver that has no
+implicit timestamp tag, so every timestamp-like scalar stays the exact string that the author wrote. The existing
+<code>Date</code> branch in <code>KbModel</code> then no longer runs, and it is removed. Register dates still parse
+with <code>LocalDate.parse</code>, and the regression test still sees <code>"2026-07-28"</code>.</p>
+<p><code>KbCheck.parseDate</code> becomes <code>parseInstant</code> over that raw string:</p>
+<ul>
+<li><code>YYYY-MM-DD</code> means the start of that day in UTC.</li>
+<li>An RFC 3339 date-time with an offset is converted to an instant.</li>
+<li>Anything else gives <code>stale-after-malformed</code>.</li>
+</ul>
+<p>The check compares instants (<code>now &gt;= staleAfter</code>). <code>now</code> is injected: it is
+<code>--now &lt;instant&gt;</code>, else the start of the <code>--date</code> day in UTC, else
+<code>Instant.now()</code>, read once in <code>kb.scala</code>. A value that passes later on the same day therefore
+reports at the right moment, and tests can pin the boundary.</p>
+
+<h3 id="reg-1">REG-1. Register superseded_by becomes a path</h3>
+<p>A record keeps the id as its identity. Only the reference form changes. A shared helper in <code>KbModel</code>
+reads <code>superseded_by</code> as follows:</p>
+<ul>
+<li><strong>Path form:</strong> the value starts with <code>/</code> or ends in <code>.md</code>. Resolve it with the
+existing link resolver, then map it to the record whose file it names.</li>
+<li><strong>Legacy id:</strong> the value is digits, optionally quoted. Find the record by id and report a
+<code>superseded-by-id</code> warning that shows the path to write.</li>
+</ul>
+<p>The existing <code>intent-superseded-*</code> and <code>decision-superseded-*</code> checks run on the resolved
+record, so their meaning does not change. A new check (<code>superseded-by-not-deprecated</code>, an error) requires
+<code>status: deprecated</code> whenever <code>superseded_by</code> is set.
+<code>kb intent supersede --by &lt;id&gt;</code> still takes an id, because an author types ids. It writes the path
+and <code>status: deprecated</code>. The decision register's <code>supersedes</code> list stays a list of ids,
+because OKF does not define <code>supersedes</code>.</p>
+<p><em>Alternative:</em> an extension key (<code>x-morphir-superseded-by</code>) was offered and declined. With paths,
+the OKF deprecation edge also works for outside consumers. See the proposal.</p>
+
+<h3 id="kb-3">KB-3. README and untyped files stay errors, with new wording</h3>
+<p>Under v0.3, an untyped <code>README.md</code> no longer breaks a consumer. In this repository it is still almost
+always a mistake, because an orientation file that consumers skip is never read by them. The errors therefore stay,
+and only the explanation changes. Mirrored (<code>vendored</code>) documents keep their current exemptions.</p>
+
+<h2 id="risks">Risks and trade-offs</h2>
+<table>
+<thead><tr><th>Risk</th><th>Mitigation</th></tr></thead>
+<tbody>
+<tr><td><code>kyo-schema-yaml</code> cannot round-trip through <code>Structure.Value</code> on one platform.</td><td>Task 2.1 is a spike on all three platforms. The fallback is the hand-written reader in OKF-1.</td></tr>
+<tr><td>Source-incompatible API change in a published module.</td><td>A CHANGELOG <code>### Changed</code> entry lists each break and its replacement. No in-repo module depends on the library except its own tests.</td></tr>
+<tr><td>A typo in <code>type</code>, or a missing <code>type</code>, now hides a concept silently.</td><td><code>Bundle.skipped</code> makes such files visible. <code>kb check</code> keeps <code>concept-missing-type</code> as an error.</td></tr>
+<tr><td>Legacy-id acceptance stays after its release.</td><td>Task 5.5 opens a follow-up beads issue to remove it, linked to this change.</td></tr>
+<tr><td>Normalization drops a malformed <code>sources</code> entry that someone relied on.</td><td>Each dropped entry gives an <code>OkfWarning</code> on the concept, and kb reports its own finding.</td></tr>
+<tr><td>A third-party <code>Compiler</code> stops compiling when the algebra grows.</td><td>CHANGELOG entry with the three method signatures. The module's rule is that the algebra and every writer change together.</td></tr>
+<tr><td>Only three upstream footnote examples, so conformance alone is a weak oracle.</td><td>Unit tests for the edge cases in <code>regression.txt</code>, and the CST round-trip and tiling checks over every footnote test input.</td></tr>
+<tr><td>A footnote definition line was a valid link reference definition before (<code>[^a]: /x</code>), so turning the extension on changes its meaning.</td><td>That is the extension's purpose, and it is opt-in. A test pins the same input under both profiles.</td></tr>
+<tr><td>The block parser's hot path gets slower for every document.</td><td>The footnote check runs only when the profile enables it and the line starts with <code>[^</code>. Benchmarks compare before and after.</td></tr>
+</tbody>
+</table>
+
+<h2 id="migration">Migration plan</h2>
+<ol>
+<li>Footnotes in <code>morphir-langkit-markdown</code> and its writers. They change nothing for a profile that does not
+enable them.</li>
+<li>Library change and tests. It stands alone, because nothing in the repository consumes it. The switch to
+<code>Okf.markdownProfile</code> needs step 1.</li>
+<li>kb tooling change, with legacy-id acceptance switched on, <em>and in the same commit</em> the data migration:
+bump the 8 root <code>index.md</code> files to <code>"0.3"</code>, and rewrite the 4 intent records to the path form
+with <code>status: deprecated</code>. Without the data, the new checker alone reports four
+<code>superseded-by-not-deprecated</code> errors and fails <code>kb check</code> in CI. Together, every commit is
+green.</li>
+<li>Docs: <code>kb/AGENTS.md</code>, <code>kb/README.md</code>, kb <code>SKILL.md</code> and references, and the
+CHANGELOG.</li>
+</ol>
+<p>Rollback: revert the change. A v0.2 consumer reads a bundle that declares <code>"0.3"</code> without error, so a
+partial rollback that keeps the data commit is also safe.</p>
+
+<h2 id="open-questions">Open questions</h2>
+<ul>
+<li>When does legacy-id acceptance end? The plan says "one release". The exact milestone can be set when the
+follow-up issue is scheduled.</li>
+</ul>
+
+</main>
+</body>
+</html>
