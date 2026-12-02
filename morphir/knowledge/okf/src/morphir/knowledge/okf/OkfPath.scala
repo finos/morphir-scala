@@ -20,6 +20,14 @@ enum PathResolution derives CanEqual:
   /** A value with a URI scheme, as written. */
   case External(uri: String)
 
+  /** The path or the URI, in the form that its case describes. */
+  def target: String =
+    this match
+      case InBundle(path)     => path
+      case RootFallback(path) => path
+      case Escapes(path)      => path
+      case External(uri)      => uri
+
 object OkfPath:
 
   /**

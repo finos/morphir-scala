@@ -3,6 +3,8 @@ package morphir.knowledge.okf
 import kyo.*
 import morphir.knowledge.okf.internal.{Guard, LinkTargets, PathField}
 
+import scala.annotation.tailrec
+
 /** What an [[Edge]] comes from. */
 enum EdgeKind derives CanEqual:
 
@@ -88,6 +90,56 @@ final class Graph private (
       backlinks(key).exists(edge => edge.from != key && (countIndexLinks || !Graph.isIndex(edge.from)))
     }
 
+  /**
+   * The start documents and every document that the graph connects to them within `depth` steps, sorted by key.
+   *
+   * The walk goes from bundle to bundle. It adds an index or a log and does not follow its edges, because those
+   * documents link to most of their bundle. It does follow the edges of a start document of any kind.
+   */
+  def related(start: Chunk[DocKey], depth: RelatedDepth, direction: LinkDirection): Chunk[DocKey] =
+    def neighbours(key: DocKey): Chunk[DocKey] =
+      def outgoing = outbound(key).flatMap(edge => Graph.documentOf(edge).toChunk)
+      def incoming = backlinks(key).map(_.from)
+      direction match
+        case LinkDirection.Outgoing => outgoing
+        case LinkDirection.Incoming => incoming
+        case LinkDirection.Both     => outgoing ++ incoming
+
+    @tailrec def loop(frontier: Set[DocKey], seen: Set[DocKey], steps: Int): Set[DocKey] =
+      if frontier.isEmpty || steps == 0 then seen
+      else
+        val next = frontier.flatMap(neighbours) -- seen
+        loop(next.filterNot(key => Graph.isIndex(key) || Graph.isLog(key)), seen ++ next, steps - 1)
+
+    Chunk.from(loop(start.toSet, start.toSet, depth.steps).toSeq.sorted)
+
+  /** Follows `superseded_by` from a deprecated concept to the concept that replaces it now (§5.4). */
+  def supersession(key: DocKey): Supersession =
+    // `passed` holds the concepts before `at`, innermost first.
+    @tailrec def loop(at: DocKey, passed: List[DocKey]): Supersession =
+      val next =
+        for
+          placed  <- knowledge.bundle(at.bundle)
+          concept <- placed.bundle.document(at.path)
+          if concept.kind == DocKind.Concept && concept.effectiveStatus == Status.Deprecated
+          value <- concept.frontmatter.supersededBy
+        yield (placed, placed.bundle.resolve(at.path, value))
+      next match
+        case Absent                      => if passed.isEmpty then unreplaced(at) else Supersession.Current(at)
+        case Present((placed, resolved)) =>
+          Graph.conceptAt(placed, resolved) match
+            case Absent                                                  => Supersession.Broken(at, resolved.target)
+            case Present(found) if found == at || passed.contains(found) =>
+              Supersession.Cycle(Chunk.from((at :: passed).reverse.dropWhile(_ != found)))
+            case Present(found) => loop(found, at :: passed)
+    loop(key, Nil)
+
+  private def unreplaced(key: DocKey): Supersession =
+    knowledge.document(key) match
+      case Present(concept) if concept.kind == DocKind.Concept && concept.effectiveStatus == Status.Deprecated =>
+        Supersession.NoReplacement
+      case _ => Supersession.NotDeprecated
+
 object Graph:
 
   /** Makes the edges of every readable document: its body links, the relations of the profiles, and its path fields. */
@@ -115,20 +167,23 @@ object Graph:
     if document.kind != DocKind.Concept then Chunk.empty
     else
       PathField.of(placed.bundle, document).flatMap { field =>
-        val path = field.resolution match
-          case PathResolution.InBundle(path)     => Present(path)
-          case PathResolution.RootFallback(path) => Present(path)
-          case _                                 => Absent
-        path.flatMap(placed.bundle.document).filter(_.kind == DocKind.Concept).toChunk.map(target =>
+        conceptAt(placed, field.resolution).toChunk.map(target =>
           Edge(
             from = placed.key(document),
             kind = EdgeKind.PathField(field.field),
             link = Link(field.field, field.value, field.line),
-            target = Target.Document(placed.key(target)),
+            target = Target.Document(target),
             resolution = Present(field.resolution)
           )
         )
       }
+
+  private def conceptAt(placed: Placed, resolution: PathResolution): Maybe[DocKey] =
+    val path = resolution match
+      case PathResolution.InBundle(path)                          => Present(path)
+      case PathResolution.RootFallback(path)                      => Present(path)
+      case PathResolution.Escapes(_) | PathResolution.External(_) => Absent
+    path.flatMap(placed.bundle.document).filter(_.kind == DocKind.Concept).map(placed.key)
 
   private def documentOf(edge: Edge): Maybe[DocKey] =
     edge.target match
@@ -139,3 +194,5 @@ object Graph:
     DocKind.classify(key.path, Frontmatter.empty) match
       case DocKind.RootIndex | DocKind.SubIndex => true
       case _                                    => false
+
+  private def isLog(key: DocKey): Boolean = DocKind.classify(key.path, Frontmatter.empty) == DocKind.Log

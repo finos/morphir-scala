@@ -21,3 +21,17 @@ enum OkfError derives CanEqual:
 
   /** The root of the bundle `inner` is the root of the bundle `outer`, or is inside it. */
   case NestedRoots(outer: BundleLabel, inner: BundleLabel)
+
+  /** A number of steps that is not a [[RelatedDepth]]. */
+  case InvalidDepth(steps: Int)
+
+  /** The error as one clause, for a person to read. */
+  def show: String =
+    this match
+      case InvalidFrontmatter(message, _) => message
+      case Markdown(error)                => error.message
+      case InvalidLabel(text)             => s"`$text` is not a bundle label"
+      case InvalidStorePath(text)         => s"`$text` is above the root of the store"
+      case DuplicateLabel(label)          => s"two bundles have the label `${label.value}`"
+      case NestedRoots(outer, inner)      => s"the bundle `${inner.value}` is inside the bundle `${outer.value}`"
+      case InvalidDepth(steps)            => s"a depth is 1 or more, and $steps is not"
