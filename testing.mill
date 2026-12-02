@@ -4,6 +4,7 @@ import mill.*
 import mill.api.PathRef
 import mill.scalalib.ScalaModule
 import mill.scalajslib.ScalaJSModule
+import millbuild.Deps
 
 /**
  * Turns a CommonMark-family `spec.txt` into the `spec.json` fixture shape.
@@ -210,6 +211,39 @@ trait MorphirMarkdownConformanceJsEnv extends ScalaJSModule with MorphirMarkdown
   import mill.scalajslib.api.JsEnvConfig
   override def jsEnvConfig: T[JsEnvConfig] = Task {
     val extra = Map("MORPHIR_CONFORMANCE_FIXTURES" -> markdownConformanceFixtures().path.toString)
+    super.jsEnvConfig() match {
+      case node: JsEnvConfig.NodeJs => node.copy(env = node.env ++ extra)
+      case other                    => other
+    }
+  }
+}
+
+/**
+ * The directory of vendored OKF bundles that the `morphir.knowledge.okf` suites read, declared as a source so that a
+ * change to a fixture runs the tests again. The files are used as they are, so there is no task to derive them.
+ *
+ * The suites read the directory with `kyo.Flag`. Its dependency is here and not in the YAML, because a versionless YAML
+ * coordinate in a JS or Native test object resolves the JVM jar.
+ */
+trait MorphirOkfFixtures extends ScalaModule {
+  override def mvnDeps = super.mvnDeps() ++ Seq(Deps.io.getkyo.`kyo-config`)
+
+  def okfFixturesSource: T[PathRef] =
+    Task.Source(mill.api.BuildCtx.workspaceRoot / "morphir" / "knowledge" / "okf" / "test" / "fixtures")
+}
+
+/** Passes the OKF fixture directory to the JVM and Native test runs. */
+trait MorphirOkfFixturesEnv extends MorphirOkfFixtures {
+  override def forkEnv: T[Map[String, String]] = Task {
+    super.forkEnv() ++ Map("MORPHIR_OKF_FIXTURES" -> okfFixturesSource().path.toString)
+  }
+}
+
+/** Same directory into Node, which does not inherit `TestModule.forkEnv`. */
+trait MorphirOkfFixturesJsEnv extends ScalaJSModule with MorphirOkfFixtures {
+  import mill.scalajslib.api.JsEnvConfig
+  override def jsEnvConfig: T[JsEnvConfig] = Task {
+    val extra = Map("MORPHIR_OKF_FIXTURES" -> okfFixturesSource().path.toString)
     super.jsEnvConfig() match {
       case node: JsEnvConfig.NodeJs => node.copy(env = node.env ++ extra)
       case other                    => other

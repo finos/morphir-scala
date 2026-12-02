@@ -1,0 +1,9 @@
+Warning acme_retail:/computations/index.md 3 index-description-drift: the entry for /computations/revenue-ytd.md does not match its description
+Warning acme_retail:/computations/index.md 4 index-description-drift: the entry for /computations/gross-margin-period.md does not match its description
+Warning acme_retail:/metrics/index.md 3 index-description-drift: the entry for /metrics/revenue.md does not match its description
+Warning acme_retail:/metrics/index.md 4 index-description-drift: the entry for /metrics/gross-margin.md does not match its description
+Warning acme_retail:/metrics/index.md 5 index-description-drift: the entry for /metrics/gross-margin-legacy.md does not match its description
+Warning acme_retail:/policies/index.md 3 index-description-drift: the entry for /policies/revenue-recognition.md does not match its description
+Warning acme_retail:/policies/index.md 4 index-description-drift: the entry for /policies/margin-standard.md does not match its description
+Warning acme_retail:/skills/index.md 3 index-description-drift: the entry for /skills/run-on-bq.md does not match its description
+Warning acme_retail:/tables/index.md 3 index-description-drift: the entry for /tables/orders.md does not match its description

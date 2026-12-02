@@ -99,7 +99,7 @@ one reviewable slice, and each is green on its own. Unless a task says otherwise
 
 ## 4. Cross-checks (X-1)
 
-- [ ] 4.1 Vendor the four sample bundles of open-knowledge-format at `527e81af` (`bundles/`, without `viz.html`),
+- [x] 4.1 Vendor the four sample bundles of open-knowledge-format at `527e81af` (`bundles/`, without `viz.html`),
   byte-identical, under `morphir/knowledge/okf/test/fixtures/okf-samples/`, with a provenance README. Wire the fixture
   directory:
   - JVM and Native test modules: through `forkEnv`
@@ -108,10 +108,10 @@ one reviewable slice, and each is green on its own. Unless a task says otherwise
 
   Verify that each file's SHA-256 matches the upstream blob. Verify that a linked test, which reads one fixture file,
   passes on JVM, JS and Native.
-- [ ] 4.2 Add the "Accept the upstream sample bundles" test, and a snapshot test of their advisory findings that runs
+- [x] 4.2 Add the "Accept the upstream sample bundles" test, and a snapshot test of their advisory findings that runs
   `validateAt(2026-10-23T00:00:00Z)`. Verify that the conformance report has no error, and that the snapshot is
   committed and reviewed.
-- [ ] 4.3 Add a size test: a generated 2,000-concept bundle with links goes through `Graph.build` and both rule sets.
+- [x] 4.3 Add a size test: a generated 2,000-concept bundle with links goes through `Graph.build` and both rule sets.
   Verify that it completes on the JVM within the module's test timeout, and record the time in the pull request
   description.
 
@@ -121,7 +121,7 @@ one reviewable slice, and each is green on its own. Unless a task says otherwise
   - `mise run openspec:verify`
   - `mise run lint`
   - `mise run test:jvm`, `mise run test:js` and `mise run test:native`
-- [ ] 5.2 Record a follow-up to move `kb check` onto the engine. It needs registers, a profile for intent and decision
+- [x] 5.2 Record a follow-up to move `kb check` onto the engine. It needs registers, a profile for intent and decision
   records, and a decision on filesystem loading. First resolve the tracking mode with
   `.claude/skills/squire/squire tracking status --quiet`:
   - mode `beads`: open a beads issue linked to `morphir-vve`, and verify that `bd show` lists the dependency
