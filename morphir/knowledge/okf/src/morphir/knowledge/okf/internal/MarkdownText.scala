@@ -1,7 +1,7 @@
 package morphir.knowledge.okf.internal
 
 import kyo.*
-import morphir.langkit.markdown.MdNode
+import morphir.langkit.markdown.{MD, MdNode, MdProfile}
 
 import scala.annotation.tailrec
 
@@ -23,3 +23,13 @@ private[okf] object MarkdownText:
       case MdNode.InlineHtml(_, _)    => ""
       case node                       => node.literal.getOrElse("")
     }.mkString
+
+  /** The text of a one-paragraph Markdown source without its markup, such as a `description`. */
+  def plainOf(source: String): String =
+    // The word in front keeps the parser from reading a list, a heading or a quote.
+    MD.parser.parse(s"x ${words(source)}")(using MdProfile.commonmark) match
+      case Result.Success(document) => plain(document.children).stripPrefix("x").trim
+      case _                        => source
+
+  /** The words of a text with one space between them. */
+  def words(text: String): String = text.split("\\s+").filter(_.nonEmpty).mkString(" ")

@@ -1,18 +1,8 @@
 package morphir.knowledge.okf.internal
 
 import kyo.*
-import morphir.knowledge.okf.{
-  Concept,
-  DocKey,
-  DocKind,
-  InvalidDocument,
-  Issue,
-  OkfError,
-  Rule,
-  RuleName,
-  Severity,
-  ValidationContext
-}
+import morphir.knowledge.okf.internal.Checks.{documents, error}
+import morphir.knowledge.okf.{DocKey, DocKind, InvalidDocument, Issue, OkfError, Rule, ValidationContext}
 
 /** The checks of OKF v0.3 §11.1. Each one is mission-control's check of the same name. */
 private[okf] object ConformanceRules:
@@ -31,9 +21,6 @@ private[okf] object ConformanceRules:
     )),
     error("log-undated-section")(undatedSections)
   )
-
-  private def error(name: String)(check: ValidationContext => Chunk[Issue]): Rule =
-    Rule(RuleName.builtin(name), Severity.Error, check)
 
   private def frontmatterInvalid(context: ValidationContext): Chunk[Issue] =
     context.knowledge.invalidDocuments.map((placed, document) => invalid(DocKey(placed.label, document.path), document))
@@ -61,8 +48,3 @@ private[okf] object ConformanceRules:
         Issue.at(key, s"the log section `${section.heading}` is not a `YYYY-MM-DD` date", section.line)
       )
     )
-
-  private def documents(context: ValidationContext, kind: DocKind): Chunk[(DocKey, Concept)] =
-    context.knowledge.documents.collect {
-      case (placed, document) if document.kind == kind => (placed.key(document), document)
-    }
