@@ -126,11 +126,11 @@ The system SHALL read `superseded_by` as one path, and SHALL resolve it like any
 
 #### Scenario: Deprecated concept with a replacement
 - **WHEN** `metrics/margin.md` has `status: deprecated` and `superseded_by: gross-margin.md`
-- **THEN** the replacement resolves to `metrics/gross-margin.md`
+- **THEN** the replacement resolves to `/metrics/gross-margin.md`
 
 #### Scenario: Bundle-rooted replacement
 - **WHEN** a concept has `superseded_by: /metrics/gross-margin.md`
-- **THEN** the replacement resolves to `metrics/gross-margin.md`
+- **THEN** the replacement resolves to `/metrics/gross-margin.md`
 
 ### Requirement: Report how a path field resolved
 Resolving a path field SHALL give a typed result: in the bundle, through the root fallback, escaping the bundle root, or

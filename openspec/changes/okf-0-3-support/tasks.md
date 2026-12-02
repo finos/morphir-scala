@@ -54,10 +54,10 @@ Commands:
 
 ## 2. OKF library: lenient frontmatter decoding (OKF-1, OKF-3, OKF-4)
 
-- [ ] 2.1 Spike: decode a frontmatter string to `kyo.Structure.Value` and decode that value to a derived case class,
+- [x] 2.1 Spike: decode a frontmatter string to `kyo.Structure.Value` and decode that value to a derived case class,
   on JVM, JS and Native. Verify with a throwaway test on all three platforms. Record in `design.html` OKF-1 whether
   stage 2 uses the derived schema or the hand-written fallback.
-- [ ] 2.2 Add two-stage decoding to `Frontmatter.parse`:
+- [x] 2.2 Add two-stage decoding to `Frontmatter.parse`:
   - reject a frontmatter block that is not a mapping
   - apply the §11.2 normalization: null, empty and empty list read as absent; a lone item becomes a list for `tags`,
     `sources`, `verified` and `parameters`; a `sources` entry without `resource` is dropped with an `OkfWarning`
@@ -65,7 +65,7 @@ Commands:
 
   Verify with `ConceptTests` cases for every `okf-consumption` scenario under "Accept unknown keys", "Read absent,
   empty and single-item values", "Ignore family entries" and "Report frontmatter that is not a YAML mapping".
-- [ ] 2.3 Add:
+- [x] 2.3 Add:
   - `Status` (with `Other(raw)`) and `StaleAfter` (`At` / `Malformed`, using `kyo.Instant`; date-only means UTC
     midnight)
   - `superseded_by`
@@ -78,7 +78,7 @@ Commands:
 
 ## 3. OKF library: v0.3 bundle reading and body dialect (OKF-2, OKF-5)
 
-- [ ] 3.1 Add `BundleMetadata` and `DocKind.Skipped`, and replace `DocKind.of` with
+- [x] 3.1 Add `BundleMetadata` and `DocKind.Skipped`, and replace `DocKind.of` with
   `DocKind.classify(path, frontmatter)`. Change `Bundle.parse` so that it:
   - drops dot-paths
   - reports non-`.md` keys and `assetPaths` as assets
@@ -92,7 +92,7 @@ Commands:
   bundle without a root index", "Expose bundle metadata", "Classify concepts by type", "Never treat reserved files as
   concepts", "Exclude dot-paths and classify assets" and "One bad document in a bundle". Include the Purpose running
   example as one end-to-end test.
-- [ ] 3.2 Update `GithubIngest` for the new `Concept` and `Frontmatter` shapes. Verify that `GithubIngestTests` pass and
+- [x] 3.2 Update `GithubIngest` for the new `Concept` and `Frontmatter` shapes. Verify that `GithubIngestTests` pass and
   that `./mill morphir.knowledge.okf.__.compile` succeeds on every platform.
 - [ ] 3.3 Add `Okf.markdownProfile` (needs group 1), make `Concept.parse` use it, and add `Citation`,
   `Concept.citations` and `Concept.citedSources`. Verify with tests for every scenario under "Parse concept bodies in

@@ -21,8 +21,8 @@ a release.
   no `okf_version`. One unreadable document no longer fails `Bundle.parse`. Frontmatter values are read leniently: a
   null, an empty string and an empty list are absent, one item is a list with one item, and unknown top-level keys are
   kept in `Frontmatter.extensions`. `Concept.warnings` lists the values that do not have the defined shape.
-  `OkfPath.resolve` and `Bundle.resolve` resolve a path field such as `superseded_by`. These changes are
-  source-incompatible:
+  `OkfPath.resolve` and `Bundle.resolve` resolve a path field such as `superseded_by`. `Concept.lineOf` gives the line
+  of a span. These changes are source-incompatible:
   - `Bundle.okfVersion` moves to `Bundle.metadata.okfVersion`, and is now a `Maybe[String]`.
   - `Bundle.index` is now a `Maybe[Concept]`.
   - `Bundle.concepts` holds only files with a non-empty `type`. The other `.md` files are in `Bundle.skipped`, files that

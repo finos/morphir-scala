@@ -11,6 +11,8 @@ import morphir.langkit.markdown.{MD, MdNode, MdProfile, YamlDocText}
  *
  * @param warnings
  *   the frontmatter values that do not have the shape OKF defines (§11.2)
+ * @param lines
+ *   where the lines of the file start, which [[Concept.lineOf]] needs
  */
 final case class Concept(
     path: String,
@@ -18,7 +20,8 @@ final case class Concept(
     body: MdNode.Root,
     kind: DocKind = DocKind.Concept,
     hasFrontmatterBlock: Boolean = false,
-    warnings: Chunk[OkfWarning] = Chunk.empty
+    warnings: Chunk[OkfWarning] = Chunk.empty,
+    lines: LineIndex = LineIndex.empty
 ) derives CanEqual:
 
   /** The status, where an absent one is [[Status.Stable]] (§5.4). */
@@ -29,6 +32,9 @@ final case class Concept(
 
   /** Whether the content must be checked again at `now` (§5.5). A malformed `stale_after` is always stale. */
   def isStale(now: Instant): Boolean = frontmatter.staleAfter.exists(_.isStale(now))
+
+  /** The line of the file, counted from 1 and frontmatter included, that holds the character at `offset`. */
+  def lineOf(offset: Int): Int = lines.lineOf(offset)
 
   /** The text between the frontmatter fences, so that a writer can keep the values that it does not change (§4). */
   def frontmatterText: Maybe[YamlDocText] =
@@ -49,11 +55,20 @@ object Concept:
     markdown(source).flatMap { document =>
       document.frontmatter match
         case Absent =>
-          Result.succeed(Concept(path, Frontmatter.empty, document, DocKind.classify(path, Frontmatter.empty)))
+          val kind = DocKind.classify(path, Frontmatter.empty)
+          Result.succeed(Concept(path, Frontmatter.empty, document, kind, lines = LineIndex.of(source)))
         case Present(MdNode.FrontMatter.Yaml(value, _)) =>
           frontmatter(path, value.unwrap).map { decoded =>
             val kind = DocKind.classify(path, decoded.frontmatter)
-            Concept(path, decoded.frontmatter, document, kind, hasFrontmatterBlock = true, decoded.warnings)
+            Concept(
+              path,
+              decoded.frontmatter,
+              document,
+              kind,
+              hasFrontmatterBlock = true,
+              decoded.warnings,
+              LineIndex.of(source)
+            )
           }
     }
 
