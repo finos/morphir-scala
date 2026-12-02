@@ -2,8 +2,9 @@ package morphir.knowledge.okf
 
 import kyo.*
 import kyo.schema.*
+import morphir.knowledge.okf.internal.FrontmatterReader
 
-/** A provenance entry from the `sources` frontmatter family. */
+/** A provenance entry from the `sources` frontmatter family (OKF v0.3 §5.1). */
 final case class SourceRef(
     id: Maybe[String] = Absent,
     resource: String,
@@ -11,11 +12,12 @@ final case class SourceRef(
 ) derives CanEqual, Schema
 
 /**
- * Parsed OKF frontmatter. Accessors are permissive: a missing field is [[kyo.Absent]], so a later check can report
- * every problem instead of failing on the first.
+ * Parsed OKF frontmatter (v0.3 §4.1 and §5). Accessors are permissive: a missing field is [[kyo.Absent]], so a later
+ * check can report every problem instead of failing on the first.
  *
- * Snake-case OKF keys map through `@rename`. `-Yretain-trees` is off by default (opt in with `MorphirRetainTrees`) so
- * `Tag[Maybe[A]]` works (see https://github.com/getkyo/kyo/issues/1883).
+ * @param extensions
+ *   every top-level key that the other fields do not model, whether OKF defines it or a producer added it. A null
+ *   value, an empty string and an empty list are the same as an absent key (§11.2), so they are not here.
  */
 final case class Frontmatter(
     `type`: Maybe[String] = Absent,
@@ -23,20 +25,22 @@ final case class Frontmatter(
     description: Maybe[String] = Absent,
     resource: Maybe[String] = Absent,
     status: Maybe[String] = Absent,
-    @rename("stale_after") staleAfter: Maybe[String] = Absent,
-    @rename("okf_version") okfVersion: Maybe[String] = Absent,
+    staleAfter: Maybe[String] = Absent,
+    okfVersion: Maybe[String] = Absent,
     tags: Chunk[String] = Chunk.empty,
-    sources: Chunk[SourceRef] = Chunk.empty
-) derives CanEqual, Schema
+    sources: Chunk[SourceRef] = Chunk.empty,
+    extensions: Map[String, Structure.Value] = Map.empty
+) derives CanEqual
 
 object Frontmatter:
 
+  /** Frontmatter with the warnings for the values that reading it ignored. */
+  final case class Decoded(frontmatter: Frontmatter, warnings: Chunk[OkfWarning] = Chunk.empty) derives CanEqual
+
   val empty: Frontmatter = Frontmatter()
 
-  def parse(raw: String): Result[OkfError, Frontmatter] =
-    if raw.trim.isEmpty then Result.succeed(empty)
-    else
-      Yaml.decode[Frontmatter](raw) match
-        case Result.Success(frontmatter) => Result.succeed(frontmatter)
-        case Result.Failure(error)       => Result.fail(OkfError.InvalidFrontmatter(error.toString))
-        case Result.Panic(error)         => Result.Panic(error)
+  /** Reads the text between the frontmatter fences. It fails only when the text is not a YAML mapping. */
+  def decode(raw: String): Result[OkfError, Decoded] = FrontmatterReader.read(raw)
+
+  /** Like [[decode]], without the warnings. */
+  def parse(raw: String): Result[OkfError, Frontmatter] = decode(raw).map(_.frontmatter)

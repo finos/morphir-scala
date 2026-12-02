@@ -9,7 +9,8 @@ final case class Concept(
     frontmatter: Frontmatter,
     body: MdNode.Root,
     kind: DocKind = DocKind.Concept,
-    hasFrontmatterBlock: Boolean = false
+    hasFrontmatterBlock: Boolean = false,
+    warnings: Chunk[OkfWarning] = Chunk.empty
 ) derives CanEqual
 
 object Concept:
@@ -30,7 +31,15 @@ object Concept:
         case Absent =>
           Result.succeed(Concept(path, Frontmatter.empty, document, kind, hasFrontmatterBlock = false))
         case Present(MdNode.FrontMatter.Yaml(value, _)) =>
-          Frontmatter.parse(value.unwrap).map(fm => Concept(path, fm, document, kind, hasFrontmatterBlock = true))
+          frontmatter(path, value.unwrap).map { decoded =>
+            Concept(path, decoded.frontmatter, document, kind, hasFrontmatterBlock = true, decoded.warnings)
+          }
+    }
+
+  private def frontmatter(path: String, raw: String): Result[OkfError, Frontmatter.Decoded] =
+    Frontmatter.decode(raw).mapFailure {
+      case OkfError.InvalidFrontmatter(message, _) => OkfError.InvalidFrontmatter(message, Present(path))
+      case other                                   => other
     }
 
   private def markdown(source: String): Result[OkfError, MdNode.Root] =

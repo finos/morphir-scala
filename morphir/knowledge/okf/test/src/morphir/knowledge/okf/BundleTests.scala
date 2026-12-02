@@ -65,7 +65,7 @@ class BundleTests extends Test[Any]:
     }
     "fails when the root index has no okf_version" in {
       Bundle.parse("example", Map("index.md" -> "---\ntitle: Example\n---\n\n# Example\n")) match
-        case Result.Failure(OkfError.InvalidFrontmatter(message)) =>
+        case Result.Failure(OkfError.InvalidFrontmatter(message, _)) =>
           assert(message.contains("okf_version"))
         case _ => assert(false)
     }

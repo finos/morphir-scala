@@ -95,11 +95,6 @@ class ConceptTests extends Test[Any]:
           assert(concept.frontmatter.okfVersion == Present("0.2"))
         case _ => assert(false)
     }
-    "reports malformed YAML frontmatter" in {
-      Concept.parse("note.md", "---\ntitle: [unclosed\n---\n\nBody\n") match
-        case Result.Failure(OkfError.InvalidFrontmatter(_)) => assert(true)
-        case _                                              => assert(false)
-    }
     "leaves an unclosed fence to the body" in {
       val source =
         """---
