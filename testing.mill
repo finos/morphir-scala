@@ -94,6 +94,21 @@ object SpecText {
     loop(0, State())
   }
 
+  /**
+   * The examples under `sections`, numbered from one again and tagged with `extension`.
+   *
+   * For a suite whose fences name no extension, so that the section an example stands in is the only thing that says
+   * what it measures. Every section has to be there and hold an example: one renamed upstream would otherwise shrink
+   * the suite without a word.
+   */
+  def only(examples: Seq[Example], sections: Seq[String], extension: String): Seq[Example] = {
+    sections.foreach(section => require(examples.exists(_.section == section), s"no example under '$section'"))
+    examples
+      .filter(example => sections.contains(example.section))
+      .zipWithIndex
+      .map { case (example, index) => example.copy(example = index + 1, extension = Some(extension)) }
+  }
+
   /** The fixture JSON, with `extension` omitted rather than null when the fence named none. */
   def toJson(examples: Seq[Example]): String = {
     val entries = examples.map { e =>
@@ -113,8 +128,10 @@ object SpecText {
  * The directory the Markdown conformance harness reads, opted into by any module running the conformance suite.
  *
  * The vendored CommonMark fixture is copied through unchanged; the GFM one is derived here, because GitHub publishes no
- * JSON form. The converter proves itself first: run over CommonMark's own specification text it must reproduce the
- * vendored CommonMark fixture entry for entry, so fixtures cannot be produced by a converter that has drifted.
+ * JSON form, and so is the footnote one, from the footnote sections of cmark-gfm's own extension tests: footnotes are
+ * in no specification, and those tests are what GitHub's implementation holds itself to. The converter proves itself
+ * first: run over CommonMark's own specification text it must reproduce the vendored CommonMark fixture entry for
+ * entry, so fixtures cannot be produced by a converter that has drifted.
  *
  * A bare top-level `def` cannot host a `Task {}` in a helper `*.mill` file like this one — only `build.mill` and
  * `package.mill` get the codegen that supplies a `Task {}` block's `ModuleCtx`. Nesting the task inside this trait
@@ -133,7 +150,15 @@ trait MorphirMarkdownConformanceFixtures extends ScalaModule {
   def commonmarkSpecTextSource: T[PathRef]   = Task.Source(specsDir / "commonmark-0.31.2-spec.txt")
   def commonmarkSpecJsonSource: T[PathRef]   = Task.Source(specsDir / "commonmark-0.31.2-spec.json")
   def gfmSpecTextSource: T[PathRef]          = Task.Source(specsDir / "gfm-0.29-spec.txt")
+  def cmarkGfmExtensionsSource: T[PathRef]   = Task.Source(specsDir / "cmark-gfm-extensions.txt")
   def conformanceBaselinesSource: T[PathRef] = Task.Source(specsDir / "conformance-baselines.json")
+
+  /** The sections of cmark-gfm's extension tests that are about footnotes, one example each. */
+  private def footnoteSections = Seq(
+    "Footnotes",
+    "When a footnote is used multiple times, we insert multiple backrefs.",
+    "Footnote reference labels are href escaped"
+  )
 
   def markdownConformanceFixtures: T[PathRef] = Task {
     val commonmarkText = os.read(commonmarkSpecTextSource().path)
@@ -158,6 +183,16 @@ trait MorphirMarkdownConformanceFixtures extends ScalaModule {
     os.write(
       Task.dest / "gfm-0.29-spec.json",
       SpecText.toJson(SpecText.parse(os.read(gfmSpecTextSource().path)))
+    )
+    os.write(
+      Task.dest / "cmark-gfm-footnotes.json",
+      SpecText.toJson(
+        SpecText.only(
+          SpecText.parse(os.read(cmarkGfmExtensionsSource().path)),
+          footnoteSections,
+          extension = "footnotes"
+        )
+      )
     )
     PathRef(Task.dest)
   }

@@ -23,5 +23,12 @@
       { "example": 475, "reason": "nested strong emphasis: matches no published CommonMark version" },
       { "example": 477, "reason": "nested strong emphasis: matches no published CommonMark version" }
     ]
+  },
+  {
+    "profile": "cmark-gfm footnotes",
+    "version": "63dd7b7",
+    "fixtures": "cmark-gfm-footnotes.json",
+    "passing": 3,
+    "total": 3
   }
 ]

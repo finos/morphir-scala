@@ -45,16 +45,23 @@ class ConformanceTests extends Test[Any]:
    * historically, 636 with CommonMark 0.29, which is the release its base was drawn from (this method only computes
    * against loaded baselines, so the 0.29 figure is not itself a live measurement) — and a score that does not separate
    * the two reads as if every example were about the extension under construction.
+   *
+   * Only suites that measure the base grammar can overlap this way. One whose every example names an extension, as the
+   * footnote suite's do, is about that extension alone and is left out of the comparison on both sides.
    */
   private def sharedWith(baseline: Baseline): Chunk[(String, Int, Int)] =
     val measured = examplesOf(baseline).filterNot(example => baseline.divergedExamples.contains(example.example))
     Chunk.from(
-      baselines.filterNot(_.profile == baseline.profile).map { other =>
+      baselines.filter(other =>
+        other.profile != baseline.profile && measuresBaseGrammar(baseline) && measuresBaseGrammar(other)
+      ).map { other =>
         val theirs = examplesOf(other).map(example => (example.markdown, example.html)).toSet
         val shared = measured.filter(example => theirs.contains((example.markdown, example.html)))
         (other.name, shared.size, shared.count(conforms))
       }
     )
+
+  private def measuresBaseGrammar(baseline: Baseline): Boolean = examplesOf(baseline).exists(_.extension.isEmpty)
 
   /**
    * True when our parse-and-compile reproduces the fixture's expected HTML byte for byte, under the one profile

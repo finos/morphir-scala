@@ -18,10 +18,10 @@ private[markdown] object ConformanceFixtures:
    * Absolute directory holding the fixture files, supplied by the build.
    *
    * Produced by the `markdownConformanceFixtures` task in `testing.mill`: the CommonMark fixture and the conformance
-   * baselines are vendored and copied through unchanged, and the GFM fixture is derived from GitHub's specification
-   * text, since GitHub publishes no JSON form of its own. `MorphirMarkdownConformanceEnv` (JVM and Native) and
-   * `MorphirMarkdownConformanceJsEnv` (JS) — both also in `testing.mill` — pass that task's output directory to this
-   * suite through `MORPHIR_CONFORMANCE_FIXTURES`.
+   * baselines are vendored and copied through unchanged, the GFM fixture is derived from GitHub's specification text,
+   * since GitHub publishes no JSON form of its own, and the footnote fixture from cmark-gfm's extension tests.
+   * `MorphirMarkdownConformanceEnv` (JVM and Native) and `MorphirMarkdownConformanceJsEnv` (JS) — both also in
+   * `testing.mill` — pass that task's output directory to this suite through `MORPHIR_CONFORMANCE_FIXTURES`.
    *
    * Resolved through [[kyo.Flag]] because it is the one env-and-property reader that works the same on all three
    * platforms, reading Node's `process.env` under Scala.js rather than `System.getenv`, which always returns null
@@ -34,8 +34,8 @@ private[markdown] object ConformanceFixtures:
       throw new IllegalStateException(
         "morphir.conformance.fixtures is unset, so the harness cannot find its fixtures. Mill sets it from " +
           "MorphirMarkdownConformanceEnv (JVM and Native) and MorphirMarkdownConformanceJsEnv (JS); outside Mill, " +
-          "pass the absolute path to a directory holding commonmark-0.31.2-spec.json, gfm-0.29-spec.json and " +
-          "conformance-baselines.json — the same three files markdownConformanceFixtures produces."
+          "pass the absolute path to a directory holding commonmark-0.31.2-spec.json, gfm-0.29-spec.json, " +
+          "cmark-gfm-footnotes.json and conformance-baselines.json — the files markdownConformanceFixtures produces."
       )
 
   /**
@@ -115,6 +115,7 @@ private[markdown] object ConformanceFixtures:
   def profileOf(baseline: Baseline): MdProfile = baseline.profile match
     case "CommonMark"               => MdProfile.commonmark
     case "GitHub Flavored Markdown" => MdProfile.gfm
+    case "cmark-gfm footnotes"      => MdProfile.commonmark.withExtension(MdExtension.Footnotes)
     case other                      =>
       throw new IllegalStateException(
         s"$BaselinesFile names profile '$other', which this harness cannot map to an MdProfile. " +
