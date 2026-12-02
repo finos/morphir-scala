@@ -13,7 +13,7 @@ use_versions_host = false
 
 [tools]
 bun = "1.4.5"
-node = "26.13.1"
+node = "26.14.0"
 "scala-cli" = "1.19.0"
 
 # JSON Schema CLI (https://github.com/sourcemeta/jsonschema). Only used against the IR schemas mirrored into
