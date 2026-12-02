@@ -1,5 +1,10 @@
 # Log
 
+## 2026-12-01
+
+* **Update**: Moved the bundle to OKF v0.3. [Knowledge Base Tooling](/knowledge-base-tooling.md) records the v0.3 checks:
+  `stale_after` as an instant, `superseded_by` as a path in the registers, and which rules are repository policy.
+
 ## 2026-10-31
 
 * **Update**: Extension packaging dropped its macOS 14 runner leg. The image is browned out and retires on

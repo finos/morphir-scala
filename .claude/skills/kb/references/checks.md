@@ -75,6 +75,12 @@ warning. Otherwise, if you mean to point at something unwritten, say so in prose
 | `sync-deleted-upstream-edited` | Gone upstream, but carrying local edits — an **error**, because the edit is unrecoverable if discarded | Restore the file upstream and export, or revert the edit. Nothing prunes or overwrites it in the meantime. |
 | `sync-injection-stale` | A mirrored file's `# kb:begin` block does not say what `sync.yaml` now implies — usually a `type_map` edit that was never applied | `kb sync pull` rewrites the block in place. Keys you added inside the fence are kept |
 
+### On `superseded_by`
+
+`superseded-by-not-deprecated` and `superseded-by-id` apply to both registers. `kb check` reports them for decision
+records. `kb intent check` reports them for intents, with `intent-superseded-unknown` for a path or an id that names no
+intent in the bundle. `mise run kb:check` runs both commands.
+
 ### On `stale_after`
 
 The value is an instant, read exactly as written, quoted or not. `YYYY-MM-DD` is the start of that day in UTC. Any
