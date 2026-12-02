@@ -110,7 +110,7 @@ Commands:
 
 ## 4. kb tooling: v0.3 checks and scaffolding (KB-1, KB-2, KB-3, REG-1)
 
-- [ ] 4.1 In `KbStore` and `KbModel`:
+- [x] 4.1 In `KbStore` and `KbModel`:
   - build SnakeYAML with no implicit timestamp tag, so timestamp scalars stay the strings as written, and remove the
     `java.util.Date` branch
   - move `superseded_by` into the OKF `Known` set, and add `license` and `usage_window`
@@ -121,7 +121,7 @@ Commands:
   - the three "Recognize the v0.3 key set" scenarios, with `usage_window` added
   - "Keep register dates readable"
   - the existing `created: 2026-07-28` regression, unchanged
-- [ ] 4.2 In `KbCheck` and `kb.scala`:
+- [x] 4.2 In `KbCheck` and `kb.scala`:
   - replace `parseDate` with `parseInstant` (date-only means UTC midnight; any other value must be RFC 3339 with an
     offset)
   - compare `now >= stale_after`, with `now` from `--now`, else `--date`, else the current instant, read once
@@ -130,25 +130,25 @@ Commands:
 
   Verify with `KbTests` cases for every "Check stale_after" scenario (including the unquoted offset-free value and the
   exact boundary), "Reject frontmatter on log files" and "Keep README".
-- [ ] 4.3 Add the shared `superseded_by` reader (path form, or a legacy id with a `superseded-by-id` warning). Use it in
+- [x] 4.3 Add the shared `superseded_by` reader (path form, or a legacy id with a `superseded-by-id` warning). Use it in
   `KbIntent` and `KbDecision`, and add the `superseded-by-not-deprecated` error. Change `kb intent supersede` so it writes
   the path and `status: deprecated`. Commit this together with tasks 5.1 and 5.2. Verify with `KbTests` cases for every
   scenario under "Register superseded_by holds a bundle path" and "Accept register ids for one release", and verify
   that `mise run kb:check` passes on that commit.
-- [ ] 4.4 Set `okf_version` `"0.3"` in both scaffolders: the `kb new-bundle` default (`kb.scala`) and `kb intent init`
+- [x] 4.4 Set `okf_version` `"0.3"` in both scaffolders: the `kb new-bundle` default (`kb.scala`) and `kb intent init`
   (`KbIntentEdit.scala`). Update the kb `SKILL.md` and `references/` for the new checks, the path form of
   `superseded_by`, `--now`, and v0.3. Verify both "Scaffold" scenarios with `KbTests` cases that run the commands, and
   verify that `mise run kb:test` passes.
 
 ## 5. Knowledge base: declare v0.3, migrate registers, record intent (REG-1)
 
-- [ ] 5.1 In intents 0025, 0028, 0030 and 0031, rewrite `superseded_by` to the bundle path of the successor record and
+- [x] 5.1 In intents 0025, 0028, 0030 and 0031, rewrite `superseded_by` to the bundle path of the successor record and
   add `status: deprecated`. Verify that `mise run kb:check` reports no `superseded-by-id` or
   `superseded-by-not-deprecated` finding.
-- [ ] 5.2 Set `okf_version: "0.3"` in the 8 bundle-root `index.md` files. Verify that
+- [x] 5.2 Set `okf_version: "0.3"` in the 8 bundle-root `index.md` files. Verify that
   `grep -rh '^okf_version' kb/bundles --include=index.md | sort -u` prints only `okf_version: "0.3"`, and that
   `mise run kb:check` passes.
-- [ ] 5.3 Update `kb/AGENTS.md` and `kb/README.md`:
+- [x] 5.3 Update `kb/AGENTS.md` and `kb/README.md`:
   - v0.3, with spec and overview links to `open-knowledge-format/open-knowledge-format`
   - the §3.2 rules (an untyped `.md` file is skipped; dot-paths; assets)
   - bundle metadata `title`, `description` and `license`
@@ -158,11 +158,11 @@ Commands:
 
   Verify that `grep -rn "v0\.2" kb/*.md` shows no file that still names v0.2 as current, and that the "Guidance links"
   scenario holds.
-- [ ] 5.4 With the `intent` skill, record a `kind: feature` intent for Markdown footnotes. It cites this change and the
+- [x] 5.4 With the `intent` skill, record a `kind: feature` intent for Markdown footnotes. It cites this change and the
   cmark-gfm source. Its state matches where the implementation is when the task runs. Remove footnotes from the
   *Unresolved* section of intent 0035, and point to the new intent. Verify that `mise run kb:check` passes and that
   `kb intent list` shows the new intent.
-- [ ] 5.5 Record a follow-up that removes legacy-id acceptance from `superseded_by` after one release. First resolve
+- [x] 5.5 Record a follow-up that removes legacy-id acceptance from `superseded_by` after one release. First resolve
   the tracking mode with `.claude/skills/squire/squire tracking status --quiet`. If the mode is `beads`, open a beads
   issue linked to `morphir-kvu` and verify that `bd show` lists the dependency. Otherwise, write the follow-up into the
   pull request description and the handoff summary, and do not run `bd` write commands.
