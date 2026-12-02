@@ -2,7 +2,7 @@ package morphir.knowledge.okf.internal
 
 import kyo.*
 import kyo.schema.*
-import morphir.knowledge.okf.{Frontmatter, OkfError, OkfWarning, SourceRef}
+import morphir.knowledge.okf.{Frontmatter, OkfError, OkfWarning, SourceRef, StaleAfter, Status}
 
 /** The modelled keys after normalizing: each scalar is a string, and each list is a list. */
 private[okf] final case class FrontmatterFields(
@@ -11,6 +11,7 @@ private[okf] final case class FrontmatterFields(
     description: Maybe[String] = Absent,
     resource: Maybe[String] = Absent,
     status: Maybe[String] = Absent,
+    @rename("superseded_by") supersededBy: Maybe[String] = Absent,
     @rename("stale_after") staleAfter: Maybe[String] = Absent,
     @rename("okf_version") okfVersion: Maybe[String] = Absent,
     tags: Chunk[String] = Chunk.empty,
@@ -63,8 +64,9 @@ private[okf] object FrontmatterReader:
       title = fields.title,
       description = fields.description,
       resource = fields.resource,
-      status = fields.status,
-      staleAfter = fields.staleAfter,
+      status = fields.status.map(Status.parse),
+      supersededBy = fields.supersededBy,
+      staleAfter = fields.staleAfter.map(StaleAfter.parse),
       okfVersion = fields.okfVersion,
       tags = fields.tags,
       sources = fields.sources,
@@ -74,7 +76,7 @@ private[okf] object FrontmatterReader:
   private type Read = (value: Maybe[Structure.Value], warnings: Chunk[OkfWarning])
 
   private val TextKeys: Set[String] =
-    Set("type", "title", "description", "resource", "status", "stale_after", "okf_version")
+    Set("type", "title", "description", "resource", "status", "superseded_by", "stale_after", "okf_version")
 
   private def isModelled(key: String): Boolean = TextKeys.contains(key) || key == "tags" || key == "sources"
 
@@ -84,10 +86,15 @@ private[okf] object FrontmatterReader:
       case "sources" => list(value)(source)
       case _         => text(key, value)
 
+  /** The keys for which an absent value means "current" or "fresh", so that another shape must not read as absent. */
+  private val KeptKeys: Set[String] = Set("status", "stale_after")
+
   private def text(key: String, value: YamlValue): Read =
     value match
       case YamlValue.Scalar(written, _) => (value = Present(Structure.Value.Str(written)), warnings = Chunk.empty)
-      case _                            => (value = Absent, warnings = Chunk(OkfWarning.UnexpectedShape(key)))
+      case other                        =>
+        val kept = if KeptKeys.contains(key) then Present(Structure.Value.Str(other.show)) else Absent
+        (value = kept, warnings = Chunk(OkfWarning.UnexpectedShape(key)))
 
   /** One item is a list with one item (§11.2). An item that is itself absent is skipped. */
   private def items(value: YamlValue): Chunk[YamlValue] =

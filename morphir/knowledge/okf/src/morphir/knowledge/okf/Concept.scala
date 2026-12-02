@@ -1,7 +1,7 @@
 package morphir.knowledge.okf
 
 import kyo.*
-import morphir.langkit.markdown.{MD, MdNode, MdProfile}
+import morphir.langkit.markdown.{MD, MdNode, MdProfile, YamlDocText}
 
 /** One markdown file inside an OKF bundle: frontmatter plus a parsed body. */
 final case class Concept(
@@ -11,7 +11,20 @@ final case class Concept(
     kind: DocKind = DocKind.Concept,
     hasFrontmatterBlock: Boolean = false,
     warnings: Chunk[OkfWarning] = Chunk.empty
-) derives CanEqual
+) derives CanEqual:
+
+  /** The status, where an absent one is [[Status.Stable]] (§5.4). */
+  def effectiveStatus: Status = frontmatter.status.getOrElse(Status.Stable)
+
+  /** Whether a filter to current knowledge keeps the concept (§5.4). */
+  def isCurrent: Boolean = effectiveStatus.isCurrent
+
+  /** Whether the content must be checked again at `now` (§5.5). A malformed `stale_after` is always stale. */
+  def isStale(now: Instant): Boolean = frontmatter.staleAfter.exists(_.isStale(now))
+
+  /** The text between the frontmatter fences, so that a writer can keep the values that it does not change (§4). */
+  def frontmatterText: Maybe[YamlDocText] =
+    body.frontmatter.map { case MdNode.FrontMatter.Yaml(value, _) => value }
 
 object Concept:
 

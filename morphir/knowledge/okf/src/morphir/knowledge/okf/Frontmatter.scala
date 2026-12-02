@@ -15,6 +15,8 @@ final case class SourceRef(
  * Parsed OKF frontmatter (v0.3 §4.1 and §5). Accessors are permissive: a missing field is [[kyo.Absent]], so a later
  * check can report every problem instead of failing on the first.
  *
+ * @param supersededBy
+ *   the path of the concept that replaces this one, as written (§5.4). [[OkfPath.resolve]] resolves it.
  * @param extensions
  *   every top-level key that the other fields do not model, whether OKF defines it or a producer added it. A null
  *   value, an empty string and an empty list are the same as an absent key (§11.2), so they are not here.
@@ -24,8 +26,9 @@ final case class Frontmatter(
     title: Maybe[String] = Absent,
     description: Maybe[String] = Absent,
     resource: Maybe[String] = Absent,
-    status: Maybe[String] = Absent,
-    staleAfter: Maybe[String] = Absent,
+    status: Maybe[Status] = Absent,
+    supersededBy: Maybe[String] = Absent,
+    staleAfter: Maybe[StaleAfter] = Absent,
     okfVersion: Maybe[String] = Absent,
     tags: Chunk[String] = Chunk.empty,
     sources: Chunk[SourceRef] = Chunk.empty,

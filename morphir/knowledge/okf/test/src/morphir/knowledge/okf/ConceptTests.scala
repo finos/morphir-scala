@@ -91,7 +91,7 @@ class ConceptTests extends Test[Any]:
           |""".stripMargin
       Concept.parse("note.md", source) match
         case Result.Success(concept) =>
-          assert(concept.frontmatter.staleAfter == Present("2026-12-01"))
+          assert(concept.frontmatter.staleAfter == Present(StaleAfter.parse("2026-12-01")))
           assert(concept.frontmatter.okfVersion == Present("0.2"))
         case _ => assert(false)
     }
