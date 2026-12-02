@@ -4,7 +4,18 @@ import kyo.*
 import morphir.knowledge.okf.internal.Engine
 import morphir.langkit.markdown.{MdExtension, MdProfile}
 
-/** What the Open Knowledge Format v0.3 says about every document, and the validation of OKF knowledge. */
+/**
+ * The Markdown dialect of OKF v0.3, and the validation of OKF knowledge.
+ *
+ * A validation run gives the findings of the rule sets of the caller and of the profiles, and the findings of the run itself:
+ *   - `rule-failed` (error): the check of a rule threw an exception. The other rules run.
+ *   - `profile-invalid` (error): a part of a profile failed. See [[ProfileFailure]].
+ *   - `profile-conflict` (error): two profiles define one frontmatter key differently.
+ *   - `validation-config-unknown-rule` (warning): the configuration names a rule that no active rule set has.
+ *
+ * The configuration applies to those four names as to any other rule. To get the failures of a profile's
+ * [[Profile.treatsAsAsset]] too, load the bundles with [[Bundle.load]], which keeps them in the bundle.
+ */
 object Okf:
 
   /**
@@ -18,15 +29,17 @@ object Okf:
   def validate(
       knowledge: Knowledge,
       ruleSets: Chunk[RuleSet],
-      config: ValidationConfig = ValidationConfig.empty
+      config: ValidationConfig = ValidationConfig.empty,
+      profiles: Chunk[Profile] = Chunk.empty
   )(using Frame): Report < Sync =
-    Clock.now.map(now => validateAt(now, knowledge, ruleSets, config))
+    Clock.now.map(now => validateAt(now, knowledge, ruleSets, config, profiles))
 
   /** Runs the rule sets over the knowledge at a given instant. */
   def validateAt(
       now: Instant,
       knowledge: Knowledge,
       ruleSets: Chunk[RuleSet],
-      config: ValidationConfig = ValidationConfig.empty
+      config: ValidationConfig = ValidationConfig.empty,
+      profiles: Chunk[Profile] = Chunk.empty
   ): Report =
-    Engine.run(now, knowledge, ruleSets, config)
+    Engine.run(now, knowledge, ruleSets, config, profiles)

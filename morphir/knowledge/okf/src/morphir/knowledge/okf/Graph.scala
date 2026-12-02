@@ -153,7 +153,9 @@ object Graph:
         Edge(from, kind, link, resolved.target, resolved.escapes)
 
       val relations = profiles.map { profile =>
-        val added = Guard.hook(profile, ProfileHook.Relations, Present(from.show))(profile.relations(placed, document))
+        val added = Guard.hook(profile, ProfileHook.Relations, Present(from.show)) {
+          Result.succeed(profile.relations(placed, document))
+        }
         (added.value.map(edge(EdgeKind.Relation(Guard.nameOf(profile)))), added.failures)
       }
       val edges = document.links.map(edge(EdgeKind.BodyLink)) ++ relations.flatMap((added, _) => added) ++

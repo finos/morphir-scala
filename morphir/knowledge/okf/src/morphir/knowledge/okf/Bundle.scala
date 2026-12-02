@@ -1,6 +1,7 @@
 package morphir.knowledge.okf
 
 import kyo.*
+import morphir.knowledge.okf.internal.Guard
 
 /** What the frontmatter of the bundle-root `index.md` says about the whole bundle (OKF v0.3 §8.1). */
 final case class BundleMetadata(
@@ -33,7 +34,10 @@ final case class InvalidDocument(path: String, error: OkfError) derives CanEqual
  * @param skipped
  *   the `.md` files that are not reserved and have no non-empty `type`, such as `README.md` (§3.2)
  * @param assets
- *   the bundle-relative paths of the files whose names do not end in `.md`
+ *   the bundle-relative paths of the files whose names do not end in `.md`, and of the Markdown files that a profile
+ *   treats as assets
+ * @param profileFailures
+ *   the profiles that could not classify a file. Validation reports them.
  */
 final case class Bundle(
     slug: String,
@@ -44,7 +48,8 @@ final case class Bundle(
     concepts: Chunk[Concept] = Chunk.empty,
     skipped: Chunk[Concept] = Chunk.empty,
     assets: Chunk[String] = Chunk.empty,
-    invalid: Chunk[InvalidDocument] = Chunk.empty
+    invalid: Chunk[InvalidDocument] = Chunk.empty,
+    profileFailures: Chunk[ProfileFailure] = Chunk.empty
 ) derives CanEqual:
 
   /** Every readable document in path order: the concepts, the indexes, the logs and the skipped files. */
@@ -93,10 +98,32 @@ object Bundle:
    *   too. A path that ends in `.md` is ignored here, because such a file is never an asset.
    */
   def parse(slug: String, files: Map[String, String], assetPaths: Iterable[String] = Nil): Result[OkfError, Bundle] =
-    val visible              = Chunk.from(files.filterNot((path, _) => isHidden(path)).toSeq.sortBy((path, _) => path))
-    val (documents, textual) = visible.partition((path, _) => isMarkdown(path))
-    val assets = textual.map((path, _) => path) ++ assetPaths.filterNot(path => isHidden(path) || isMarkdown(path))
-    val parsed = documents.map((path, source) => (path, Concept.parse(path, source)))
+    load(slug, files, assetPaths, Chunk.empty)
+
+  /**
+   * Builds a bundle as [[parse]] does, where a profile can make an asset of a Markdown file. See
+   * [[Profile.treatsAsAsset]].
+   *
+   * A profile cannot add a file under a path segment that starts with `.`, because it is not part of the bundle (§3.2).
+   */
+  def load(
+      slug: String,
+      files: Map[String, String],
+      assetPaths: Iterable[String],
+      profiles: Chunk[Profile]
+  ): Result[OkfError, Bundle] =
+    val visible       = Chunk.from(files.filterNot((path, _) => isHidden(path)).toSeq.sortBy((path, _) => path))
+    val visibleAssets = Chunk.from(assetPaths).filterNot(isHidden)
+    val markdown      = Chunk.from((visible.map((path, _) => path) ++ visibleAssets).filter(isMarkdown).distinct.sorted)
+    val classified    = markdown.map(path => (path, classifyAsset(path, profiles)))
+    val markdownAsset =
+      classified.collect { case (path, classification) if classification.value.nonEmpty => path }.toSet
+
+    def isAsset(path: String): Boolean = !isMarkdown(path) || markdownAsset.contains(path)
+
+    val documents = visible.filterNot((path, _) => isAsset(path))
+    val assets    = visible.map((path, _) => path).filter(isAsset) ++ visibleAssets.filter(isAsset)
+    val parsed    = documents.map((path, source) => (path, Concept.parse(path, source)))
     parsed.collectFirst { case (_, Result.Panic(error)) => error } match
       case Some(error) => Result.Panic(error)
       case None        =>
@@ -113,9 +140,19 @@ object Bundle:
             concepts = ofKind(DocKind.Concept),
             skipped = ofKind(DocKind.Skipped),
             assets = Chunk.from(assets.distinct.sorted),
-            invalid = parsed.collect { case (path, Result.Failure(error)) => InvalidDocument(path, error) }
+            invalid = parsed.collect { case (path, Result.Failure(error)) => InvalidDocument(path, error) },
+            profileFailures = Guard.once(classified.flatMap((_, classification) => classification.failures))
           )
         )
+
+  /** The contribution holds an item for each profile that treats the file as an asset. */
+  private def classifyAsset(path: String, profiles: Chunk[Profile]): Guard.Contribution[Unit] =
+    val answers = profiles.map(profile =>
+      Guard.hook(profile, ProfileHook.TreatsAsAsset, Present(path)) {
+        Result.succeed(if profile.treatsAsAsset(path) then Chunk(()) else Chunk.empty)
+      }
+    )
+    Guard.Contribution(answers.flatMap(_.value), answers.flatMap(_.failures))
 
   private def isMarkdown(path: String): Boolean = path.endsWith(".md")
 

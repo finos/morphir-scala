@@ -14,11 +14,14 @@ private[okf] object Guard:
   /** What a profile hook contributed, and its failures. */
   final case class Contribution[+A](value: Chunk[A], failures: Chunk[ProfileFailure])
 
-  /** Calls a hook of `profile`. A hook that fails contributes nothing. `subject` says what the hook was called for. */
+  /**
+   * Calls a hook of `profile`. A hook that throws, or whose value is not valid, contributes nothing. `subject` says
+   * what the hook was called for.
+   */
   def hook[A](profile: Profile, hook: ProfileHook, subject: Maybe[String] = Absent)(
-      code: => Chunk[A]
+      code: => Result[String, Chunk[A]]
   ): Contribution[A] =
-    run(code).foldOrThrow(
+    run(code).flatMap(identity).foldOrThrow(
       value => Contribution(value, Chunk.empty),
       error =>
         val message = subject.map(text => s"for `$text`: $error").getOrElse(error)
