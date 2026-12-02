@@ -25,6 +25,9 @@ enum OkfError derives CanEqual:
   /** A number of steps that is not a [[RelatedDepth]]. */
   case InvalidDepth(steps: Int)
 
+  /** A text that is not a [[RuleName]]. */
+  case InvalidRuleName(text: String)
+
   /** The error as one clause, for a person to read. */
   def show: String =
     this match
@@ -35,3 +38,4 @@ enum OkfError derives CanEqual:
       case DuplicateLabel(label)          => s"two bundles have the label `${label.value}`"
       case NestedRoots(outer, inner)      => s"the bundle `${inner.value}` is inside the bundle `${outer.value}`"
       case InvalidDepth(steps)            => s"a depth is 1 or more, and $steps is not"
+      case InvalidRuleName(text)          => s"`$text` is not a rule name in kebab case"

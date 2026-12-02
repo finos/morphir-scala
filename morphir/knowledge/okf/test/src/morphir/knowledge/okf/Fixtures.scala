@@ -18,6 +18,10 @@ object Fixtures:
 
   def key(bundle: String, path: String): DocKey = DocKey(label(bundle), path)
 
+  def rule(name: String): RuleName = get(RuleName.parse(name))
+
+  def instant(text: String): Instant = get(Instant.parse(text))
+
   def placed(name: String, root: String, files: (String, String)*): Placed =
     Placed(label(name), store(root), get(Bundle.parse(name, files.toMap)))
 
