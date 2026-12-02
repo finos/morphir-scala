@@ -448,12 +448,15 @@ private[markdown] object Parser:
       profile: MdProfile
   ): Opened =
     val scanner = cursor.scanner
+    // Where the line starts rather than where the marker does, as every container here: one that opens behind this
+    // marker starts there too, and a child has to lie inside its parent for the CST to place it.
+    val start = scanner.offset.toInt
     definitions.recordFootnote(label)
     val child = cst.map(_ => CstCollector())
     val inner = cursor.nested(ContainerPrefix.FootnoteDefinition(opening.offset), child)
     val run   =
       scanner.requireProgress(BlocksPhase)(scanner.withNesting(parseDeferred(inner, definitions, child, profile)))
-    val span = Span.fromStartEnd(opening.offset, math.max(run.contentEnd, opening.end))
+    val span = Span.fromStartEnd(start, math.max(run.contentEnd, opening.end))
     for
       collector <- cst
       recorded  <- child

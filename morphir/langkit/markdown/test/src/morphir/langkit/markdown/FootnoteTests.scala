@@ -120,6 +120,12 @@ class FootnoteTests extends Test[Any]:
         doc(footnote("o")(p("outer"), footnote("i")(p("inner")), p("tail")))
       )
 
+    "opens a container of its own behind another container's marker on one line" in {
+      reads("[^b]: [^a]: > q\n", doc(footnote("b")(footnote("a")(quote(p("q"))))))
+      reads("- [^n]: - x\n", doc(ul(li(footnote("n")(ul(li("x")))))))
+      reads("> [^n]: > x\n", doc(quote(footnote("n")(quote(p("x"))))))
+    }
+
     "stays where it was written" in
       reads("one\n\n[^a]: x\n\ntwo\n", doc(p("one"), footnote("a")(p("x")), p("two")))
 
@@ -245,6 +251,9 @@ class FootnoteTests extends Test[Any]:
     "[^a]\n\n[^a ]: /x\n\n[^a]: note\n",
     "[^a]\\(x) [^a]\\: y\n\n[^a]: x\n",
     "| a | b |\n|---|---|\n| x[^p] | [^a\\|b] |\n[^p]: in table\n[^a|b]: pipe\n",
+    "[^a] [^b]\n\n[^b]: [^a]: > q\n",
+    "- [^n]: - x\n      - y\n\n[^n]\n",
+    "> [^n]: > x\n>\n>     > y\n\n[^n]\n",
     "[^c]: ```scala\n    val x = 1\n\n    val y = 2\n    ```\n",
     "[^h]:\n      <div>\n      x\n    </div>\n",
     "one [^w]\r\n\r\n[^w]: first\r\n\r\n    second\r\n        \r\n        code\r\n"
