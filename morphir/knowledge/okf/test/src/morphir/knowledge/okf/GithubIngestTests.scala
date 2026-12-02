@@ -18,6 +18,10 @@ class GithubIngestTests extends Test[Any]:
         case Result.Success(concept) =>
           assert(concept.path == "issues/7.md")
           assert(concept.frontmatter.title == Present("A finding"))
+          assert(concept.kind == DocKind.Concept)
+          assert(concept.isCurrent)
+          assert(concept.frontmatterText == Absent)
+          assert(concept.warnings.isEmpty)
           assert(concept.body.children.size == 1)
         case _ => assert(false)
     }

@@ -24,13 +24,6 @@ object GithubIngest:
   private def conceptFrom(path: String, title: String, body: Maybe[String]): Result[MdParseError, Concept] =
     val source = body.getOrElse("")
     MD.parser.parse(source).map { document =>
-      Concept(
-        path = path,
-        frontmatter = Frontmatter(
-          `type` = Present("Concept"),
-          title = Present(title),
-          description = Present(title)
-        ),
-        body = document
-      )
+      val frontmatter = Frontmatter(`type` = Present("Concept"), title = Present(title), description = Present(title))
+      Concept(path, frontmatter, document, DocKind.classify(path, frontmatter))
     }
