@@ -167,10 +167,23 @@ That does not cover null-as-absent for every field, and every new field would ne
 whole reader over the generic value and drop the derived <code>Schema</code>. That is possible, but the derived
 schema still documents the shape and costs nothing. Stage 2 uses it where the normalized value already has the right
 shape.</p>
-<p><em>Assumption to check first (task 2.1):</em> <code>kyo-schema-yaml</code> can decode to
-<code>Structure.Value</code> and decode a <code>Structure.Value</code> to a derived type on JVM, JS and Native. If
-it cannot, stage 2 becomes a hand-written reader over the generic value (alternative b). The specs and tasks do not
-change.</p>
+<p><em>Spike outcome (task 2.1, kyo-schema-yaml 1.0.0-RC7; the same output on JVM, JS and Native):</em> stage 2 uses
+the derived schema, and stage 1 reads the <code>Yaml.Node</code> tree instead of decoding to
+<code>Structure.Value</code> directly.</p>
+<ul>
+<li><em>Stage 2.</em> <code>Structure.decode</code> reads a normalized record into a derived case class. It obeys
+<code>@rename</code> and the <code>Maybe</code> and <code>Chunk</code> defaults, and it ignores unknown nested keys. It
+does not convert a number to a string, so normalizing gives every modelled scalar as a string. The derived shape is
+internal. The public <code>Frontmatter</code> no longer derives <code>Schema</code>, because it holds
+<code>Status</code> and <code>StaleAfter</code>.</li>
+<li><em>Stage 1.</em> <code>Yaml.decode[Structure.Value]</code> panics on an integer that does not fit in a
+<code>Long</code>, and it fails on an alias to a list or a mapping. An extension key could then reject a document, which
+§11.2 forbids. It also loses the written text of a number: <code>title: 007</code> reads as <code>7</code>, and
+<code>okf_version: 1.0</code> becomes a double, which JS prints as <code>1</code>. <code>Yaml.parse</code> keeps each
+scalar as written. A small internal reader over its tree expands aliases, with a size limit, and applies the YAML 1.2
+core schema. Modelled keys take the written text, and <code>extensions</code> still holds
+<code>Structure.Value</code>.</li>
+</ul>
 
 <h3 id="okf-2">OKF-2. Bundle shape: metadata, documents, skipped files and assets</h3>
 <pre><code class="language-scala">final case class BundleMetadata(
