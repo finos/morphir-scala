@@ -117,7 +117,7 @@ one reviewable slice, and each is green on its own. Unless a task says otherwise
 
 ## 5. Integration and follow-up
 
-- [ ] 5.1 Run these and verify that all of them pass:
+- [x] 5.1 Run these and verify that all of them pass:
   - `mise run openspec:verify`
   - `mise run lint`
   - `mise run test:jvm`, `mise run test:js` and `mise run test:native`

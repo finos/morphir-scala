@@ -169,7 +169,7 @@ Commands:
 
 ## 6. Integration
 
-- [ ] 6.1 Run these and verify that all of them pass:
+- [x] 6.1 Run these and verify that all of them pass:
   - `mise run openspec:verify`
   - `mise run lint`
   - `mise run test:jvm`, `mise run test:js` and `mise run test:native`
