@@ -212,10 +212,11 @@ whether that extension is on. Configuration, when needed, belongs to the profile
 
 ## Unresolved
 
-**Whether GitHub's unspecified features become extensions here.** Footnotes, alerts, `$…$` math, mentions, issue
-references, emoji and heading anchors are not in the GFM specification and are not measured by its suite. They
-are the obvious next demand from the knowledge base and the desktop application, and the AST-to-AST stage is
-named as their home, but nothing here commits to building it or to which of them are worth having.
+**Whether GitHub's unspecified features become extensions here.** Alerts, `$…$` math, mentions, issue references,
+emoji and heading anchors are not in the GFM specification and are not measured by its suite. They are the obvious
+next demand from the knowledge base and the desktop application, and the AST-to-AST stage is named as their home,
+but nothing here commits to building it or to which of them are worth having. Footnotes were on this list until
+[0044](/0044-markdown-footnotes.md) took them up as an opt-in extension.
 
 **Whether the Markdown writer should be able to target a profile.** Writing a document out under a GFM profile
 means escaping bare URLs so that reading it back does not invent a link. That is settled for this work. Whether
