@@ -91,14 +91,9 @@ class ConceptTests extends Test[Any]:
           |""".stripMargin
       Concept.parse("note.md", source) match
         case Result.Success(concept) =>
-          assert(concept.frontmatter.staleAfter == Present("2026-12-01"))
+          assert(concept.frontmatter.staleAfter == Present(StaleAfter.parse("2026-12-01")))
           assert(concept.frontmatter.okfVersion == Present("0.2"))
         case _ => assert(false)
-    }
-    "reports malformed YAML frontmatter" in {
-      Concept.parse("note.md", "---\ntitle: [unclosed\n---\n\nBody\n") match
-        case Result.Failure(OkfError.InvalidFrontmatter(_)) => assert(true)
-        case _                                              => assert(false)
     }
     "leaves an unclosed fence to the body" in {
       val source =

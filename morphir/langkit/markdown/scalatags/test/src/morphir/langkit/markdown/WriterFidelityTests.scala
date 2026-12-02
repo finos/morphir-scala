@@ -20,7 +20,8 @@ import morphir.langkit.markdown.internal.{CstParser, Lower, MdWriter}
  * correctly but writes wrong is caught close to its cause. The corpus sweep runs the same measurement over every
  * CommonMark 0.31.2 example, parsed and lowered first — the writer's real exam, because a hand-picked roster cannot
  * anticipate every combination the spec's own examples exercise. A second corpus sweep runs the same measurement over
- * the GFM examples, scoped extension by extension exactly as [[ConformanceTests]] scores them.
+ * the GFM examples, scoped extension by extension exactly as [[ConformanceTests]] scores them, and a third over
+ * cmark-gfm's footnote examples.
  */
 class WriterFidelityTests extends Test[Any]:
 
@@ -31,6 +32,8 @@ class WriterFidelityTests extends Test[Any]:
 
   private lazy val examples: Chunk[Example]    = decode[Chunk[Example]](SpecFixture)
   private lazy val gfmExamples: Chunk[Example] = decode[Chunk[Example]](GfmSpecFixture)
+
+  private lazy val footnoteExamples: Chunk[Example] = decode[Chunk[Example]]("cmark-gfm-footnotes.json")
 
   /** The GFM entry's own recorded divergences, read from the same file `ConformanceTests` measures its score from. */
   private lazy val gfmDivergedExamples: Set[Int] =
@@ -117,6 +120,16 @@ class WriterFidelityTests extends Test[Any]:
       "emphasis inside strong" in rendersSame(doc(p(em(strong("both")))), "emphasis inside strong")
 
       "inline HTML" in rendersSame(doc(p("before ", inlineHtml("<b>"), "after")), "inline html")
+
+      "footnotes" in
+        rendersSame(
+          doc(
+            p("one", footnoteRef("a"), " two", footnoteRef("b"), "(", footnoteRef("a"), ")"),
+            footnote("a")(p("A"), codeBlock("x\n")),
+            ul(li("item", footnote("b")(p("B"), quote(p("q")))))
+          ),
+          "footnotes"
+        )
 
       "a hard break" in rendersSame(doc(p("first", br, "second")), "hard break")
 
@@ -417,5 +430,14 @@ class WriterFidelityTests extends Test[Any]:
         failures.isEmpty,
         s"${failures.size} of ${swept.size} examples render differently after a write/read round trip"
       )
+    }
+
+    "cmark-gfm's footnote examples render 3/3 identically after a write/read round trip" in {
+      assert(footnoteExamples.size == 3)
+      footnoteExamples.foreach { example =>
+        val original =
+          Lower.lower(CstParser.parse(example.markdown)(using profileOf(example)))(using profileOf(example))
+        rendersSame(original, s"[${example.section}] example ${example.example}")
+      }
     }
   }

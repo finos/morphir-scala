@@ -119,17 +119,19 @@ private[markdown] object Lower:
     MdNode.FrontMatter.Yaml(YamlDocText(raw), MdMeta.at(front.span))
 
   /** Every definition in the tree, first spelling of a label winning, in document order. */
-  private def collectDefinitions(root: MdCstNode): Map[String, LinkDefinition] =
-    val definitions                 = scala.collection.mutable.Map.empty[String, LinkDefinition]
+  private def collectDefinitions(root: MdCstNode): Definitions =
+    val definitions                 = DefinitionCollector()
     def walk(node: MdCstNode): Unit = node match
       case MdCstNode.LinkReferenceDefinition(children, _) =>
         parseDefinition(contentText(children)).foreach { case (label, definition) =>
-          val key = InlineParser.normalizeLabel(label)
-          if !definitions.contains(key) then definitions(key) = definition
+          definitions.recordLink(label, definition)
         }
+      case MdCstNode.FootnoteDefinition(label, children, _) =>
+        definitions.recordFootnote(label)
+        children.foreach(walk)
       case _ => node.childNodes.foreach(walk)
     walk(root)
-    definitions.toMap
+    definitions.result
 
   /** One `[label]: destination "title"` from a definition node's text, or nothing if it will not parse back. */
   private def parseDefinition(text: String): Maybe[(String, LinkDefinition)] =
@@ -201,7 +203,7 @@ private[markdown] object Lower:
 
   private def blocks(
       children: Chunk[MdCstNode],
-      definitions: Map[String, LinkDefinition],
+      definitions: Definitions,
       docEnd: Int
   )(using MdProfile): Chunk[MdNode.FlowContent] =
     // A block's first line began after whatever markers its container spent on it, and those leaves sit in the gap
@@ -244,6 +246,8 @@ private[markdown] object Lower:
           out.addOne(MdNode.Html(filtered, rawHtmlMeta(span, original, filtered)))
         case MdCstNode.BlockQuote(children, span) =>
           out.addOne(MdNode.Blockquote(blocks(children, definitions, docEnd), MdMeta.at(span)))
+        case MdCstNode.FootnoteDefinition(label, children, span) =>
+          out.addOne(MdNode.FootnoteDefinition(label, blocks(children, definitions, docEnd), MdMeta.at(span)))
         case MdCstNode.BulletList(_, tight, children, span) =>
           out.addOne(MdNode.List(
             ordered = false,
@@ -279,7 +283,7 @@ private[markdown] object Lower:
 
   private def items(
       children: Chunk[MdCstNode],
-      definitions: Map[String, LinkDefinition],
+      definitions: Definitions,
       docEnd: Int
   )(using MdProfile): Chunk[MdNode.ListItem] =
     children.collect { case MdCstNode.ListItem(itemChildren, checked, span) =>
@@ -296,7 +300,7 @@ private[markdown] object Lower:
    */
   private def loweredTable(
       children: Chunk[MdCstNode],
-      definitions: Map[String, LinkDefinition],
+      definitions: Definitions,
       span: Span
   )(using MdProfile): Maybe[MdNode.Table] =
     val rows      = children.collect { case row: MdCstNode.TableRow => row }
@@ -392,7 +396,7 @@ private[markdown] object Lower:
    */
   private def inlines(
       children: Chunk[MdCstNode],
-      definitions: Map[String, LinkDefinition]
+      definitions: Definitions
   )(using MdProfile): Chunk[MdNode.PhrasingContent] =
     Chunk.from(trimVerbatimEnds(children).flatMap(loweredInline(_, definitions)))
 
@@ -430,7 +434,7 @@ private[markdown] object Lower:
 
   private def loweredInline(
       node: MdCstNode,
-      definitions: Map[String, LinkDefinition]
+      definitions: Definitions
   )(using MdProfile): Chunk[MdNode.PhrasingContent] =
     node match
       case MdCstNode.Token(_, _) =>
@@ -488,6 +492,11 @@ private[markdown] object Lower:
             if strong then MdNode.Strong(interior, MdMeta.at(span)) else MdNode.Emphasis(interior, MdMeta.at(span))
           Chunk.from(before) ++ Chunk(node) ++ Chunk.from(after)
 
+      // The node exists only because a definition answered it, so a miss means the tree was edited since. The
+      // reference's own spelling is then all there is to point at.
+      case MdCstNode.FootnoteReference(label, _, span) =>
+        Chunk(MdNode.FootnoteReference(label, definitions.footnoteNamed(label).getOrElse(label), MdMeta.at(span)))
+
       case MdCstNode.Strikethrough(children, span) =>
         Chunk(MdNode.Delete(inlines(children, definitions), MdMeta.at(span)))
 
@@ -520,17 +529,16 @@ private[markdown] object Lower:
       destination: Maybe[String],
       title: Maybe[String],
       reference: Maybe[String],
-      definitions: Map[String, LinkDefinition]
+      definitions: Definitions
   ): (String, Maybe[String]) =
     form match
       case LinkForm.Inline =>
         val uri = InlineParser.normalizeUriOf(InlineParser.resolveEscapes(destination.getOrElse("")))
         (uri, title.map(t => InlineParser.resolveEscapes(proseValue(t))))
       case _ =>
-        reference.map(label => definitions.get(InlineParser.normalizeLabel(label))) match
-          case Present(Some(definition)) =>
-            (InlineParser.normalizeUriOf(definition.destination), definition.title)
-          case _ => ("", Absent)
+        reference.flatMap(definitions.linkNamed) match
+          case Present(definition) => (InlineParser.normalizeUriOf(definition.destination), definition.title)
+          case _                   => ("", Absent)
 
   /**
    * Prose text as the AST carries it: no carriage returns, and each line ending shorn of the horizontal whitespace

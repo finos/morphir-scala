@@ -57,7 +57,8 @@ case class Decision(doc: Doc, bundle: String):
   def state: Option[DecisionState] = fm.str("state").flatMap(DecisionState.parse)
   def decided: Option[LocalDate] = date("decided")
   def supersedes: List[String] = fm.strList("supersedes").map(normalizeId)
-  def supersededBy: Option[String] = fm.str("superseded_by").map(normalizeId)
+  /** As written: a path to the successor, or a legacy id. [[Supersession]] resolves it. */
+  def supersededBy: Option[String] = fm.supersededBy
   def reason: Option[String] = fm.str("reason")
   def tags: List[String] = fm.tags
 
@@ -112,7 +113,8 @@ object KbDecision:
     val all = decisions(kb).filterNot(_.doc.vendored)
     all.groupBy(_.bundle).toSeq.sortBy(_._1).flatMap { (_, inBundle) =>
       val byId = inBundle.filter(_.id.nonEmpty).groupBy(_.id)
-      inBundle.flatMap(one(kb, _, byId)) ++ duplicates(kb, byId)
+      val successors = Supersession[Decision](inBundle, _.doc, _.id)
+      inBundle.flatMap(one(kb, _, byId, successors)) ++ duplicates(kb, byId)
     }
 
   private def duplicates(kb: Kb, byId: Map[String, Seq[Decision]]): Seq[Finding] =
@@ -123,7 +125,12 @@ object KbDecision:
       )
     }
 
-  private def one(kb: Kb, d: Decision, byId: Map[String, Seq[Decision]]): Seq[Finding] =
+  private def one(
+      kb: Kb,
+      d: Decision,
+      byId: Map[String, Seq[Decision]],
+      successors: Supersession[Decision]
+  ): Seq[Finding] =
     val idErrors =
       if d.id.nonEmpty then Nil
       else Seq(err(kb, d, "decision-no-id", "decision record filename does not start with a numeric id",
@@ -143,22 +150,19 @@ object KbDecision:
 
     val obligations = d.state.toSeq.flatMap {
       case DecisionState.Superseded =>
-        d.supersededBy match
-          case None =>
-            Seq(err(kb, d, "decision-superseded-no-successor", "Superseded decision has no `superseded_by`",
-              Some("a superseded record must say what replaced it, or a reader has nowhere to go")))
-          case Some(succ) if !byId.contains(succ) =>
-            Seq(err(kb, d, "decision-superseded-unknown", s"`superseded_by: $succ` names no decision record in ${d.bundle}"))
+        if d.supersededBy.isEmpty then
+          Seq(err(kb, d, "decision-superseded-no-successor", "Superseded decision has no `superseded_by`",
+            Some("a superseded record must say what replaced it, or a reader has nowhere to go")))
+        else if d.id.isEmpty then Nil
+        else
           // The other direction of the mutuality below. Checking only the forward one leaves a chain that is one-way
           // from the *retired* end unreported: this record points at its successor, the successor says nothing, and
           // `kb check` stays silent because there is no `supersedes` entry anywhere to inspect.
-          case Some(succ) if d.id.nonEmpty =>
-            byId.getOrElse(succ, Nil).filterNot(_.supersedes.contains(d.id)).map { s =>
-              warn(kb, d, "decision-supersede-not-mutual",
-                s"this record names ${s.id} in `superseded_by` but ${s.id} does not list ${d.id} in `supersedes`",
-                Some(s"add `supersedes: [\"${d.id}\"]` to ${s.slug}.md"))
-            }
-          case _ => Nil
+          successors.successors(d).filterNot(_.supersedes.contains(d.id)).map { s =>
+            warn(kb, d, "decision-supersede-not-mutual",
+              s"this record names ${s.id} in `superseded_by` but ${s.id} does not list ${d.id} in `supersedes`",
+              Some(s"add `supersedes: [\"${d.id}\"]` to ${s.slug}.md"))
+          }
       case DecisionState.Withdrawn =>
         Option.when(d.reason.forall(_.trim.isEmpty))(
           err(kb, d, "decision-withdrawn-no-reason", "Withdrawn decision has no `reason`",
@@ -174,14 +178,16 @@ object KbDecision:
         case None =>
           Seq(err(kb, d, "decision-supersedes-unknown", s"`supersedes: $target` names no decision record in ${d.bundle}"))
         case Some(targets) =>
-          targets.filterNot(_.supersededBy.contains(d.id)).map { t =>
+          targets.filterNot(t => successors.successors(t).exists(_.id == d.id)).map { t =>
             warn(kb, d, "decision-supersede-not-mutual",
               s"this record supersedes ${t.id} but ${t.id} does not name it in `superseded_by`",
-              Some(s"add `superseded_by: \"${d.id}\"` and `state: Superseded` to ${t.slug}.md"))
+              Some(s"add `state: Superseded`, `status: deprecated` and `superseded_by: ${d.doc.bundlePath}` to ${t.slug}.md"))
           }
     }
 
-    idErrors ++ stateErrors ++ decidedWarn ++ obligations ++ forward
+    val supersession = successors.findings(kb.rel(d.doc.file), d, "decision-superseded-unknown", "decision record")
+
+    idErrors ++ stateErrors ++ decidedWarn ++ obligations ++ supersession ++ forward
 
   private def err(kb: Kb, d: Decision, check: String, msg: String, hint: Option[String] = None): Finding =
     Finding(Severity.Error, check, kb.rel(d.doc.file), Some(1), msg, hint)

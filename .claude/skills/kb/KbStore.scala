@@ -4,6 +4,7 @@
 //| - io.getkyo::kyo-core:1.0.0-RC7
 //| - org.yaml:snakeyaml:2.6
 //| - org.commonmark:commonmark:0.29.0
+//| - org.commonmark:commonmark-ext-footnotes:0.29.0
 
 /** Loading and parsing: filesystem to [[Kb]].
   *
@@ -14,20 +15,58 @@
 
 import kyo.*
 import scala.jdk.CollectionConverters.*
+import org.commonmark.ext.footnotes.FootnotesExtension
 import org.commonmark.node.{AbstractVisitor, Link, Node, Text}
 import org.commonmark.parser.{IncludeSourceSpans, Parser}
-import org.yaml.snakeyaml.{LoaderOptions, Yaml}
+import org.yaml.snakeyaml.{DumperOptions, LoaderOptions, Yaml}
 import org.yaml.snakeyaml.constructor.SafeConstructor
+import org.yaml.snakeyaml.nodes.Tag
+import org.yaml.snakeyaml.representer.Representer
+import org.yaml.snakeyaml.resolver.Resolver
 
 object KbStore:
 
+  /** Footnotes are part of the OKF v0.3 body dialect (§4.2), and a citation is one (§5.1). Without the extension,
+    * `[^spec]: SPEC` is a link reference definition, and each `[^spec]` reads as a link to a file named SPEC.
+    */
   private val parser: Parser =
-    Parser.builder().includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES).build()
+    Parser
+      .builder()
+      .extensions(java.util.List.of(FootnotesExtension.create()))
+      .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES)
+      .build()
+
+  /** SnakeYAML's YAML 1.1 resolver, less the two implicit tags that change a scalar from what the author wrote.
+    *
+    *   - **Timestamps.** The stock resolver turns an unquoted `2026-07-28` into a `java.util.Date`, and it also turns
+    *     an offset-free `2026-09-23T10:00:00` into a UTC instant, so a value that OKF v0.3 §5 calls malformed would
+    *     pass. Without the tag, every timestamp-like scalar stays the exact string written, quoted or not, and
+    *     `KbCheck.parseInstant` reads it under OKF's rules.
+    *   - **Leading-zero octal.** YAML 1.1 reads an unquoted `0043` as octal 35, so `superseded_by: 0043` named record
+    *     0035. YAML 1.2's core schema, which OKF names, has no such form. A numeral with a leading zero stays a string.
+    *
+    * Every other implicit tag (booleans, decimal and hexadecimal integers, floats, nulls, merge keys) is kept.
+    */
+  private final class AsWrittenResolver extends Resolver:
+    override protected def addImplicitResolvers(): Unit =
+      addImplicitResolver(Tag.BOOL, Resolver.BOOL, "yYnNtTfFoO", 10)
+      addImplicitResolver(Tag.INT, AsWrittenResolver.Int, "-+0123456789")
+      addImplicitResolver(Tag.FLOAT, Resolver.FLOAT, "-+0123456789.")
+      addImplicitResolver(Tag.MERGE, Resolver.MERGE, "<", 10)
+      addImplicitResolver(Tag.NULL, Resolver.NULL, "~nN\u0000", 10)
+      addImplicitResolver(Tag.NULL, Resolver.EMPTY, null, 10)
+
+  private object AsWrittenResolver:
+    /** SnakeYAML's `Resolver.INT` without its base-8 alternative. */
+    val Int: java.util.regex.Pattern = java.util.regex.Pattern.compile(
+      "^(?:[-+]?0b_*[0-1][0-1_]*|[-+]?(?:0|[1-9][0-9_]*)|[-+]?0x_*[0-9a-fA-F][0-9a-fA-F_]*|[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+)$"
+    )
 
   private def newYaml(): Yaml =
     val opts = LoaderOptions()
     opts.setAllowDuplicateKeys(false)
-    Yaml(SafeConstructor(opts))
+    val dumper = DumperOptions()
+    Yaml(SafeConstructor(opts), Representer(dumper), dumper, opts, AsWrittenResolver())
 
   // ------------------------------------------------------------ pure parsing
 
@@ -252,7 +291,8 @@ object KbStore:
         subIndexes = sorted.filter(_.kind == DocKind.SubIndex),
         concepts = sorted.filter(_.isConcept),
         assets = assets,
-        mirror = mirror
+        mirror = mirror,
+        subLogs = sorted.filter(d => d.kind == DocKind.Log && d.rel.length > 1)
       )
 
   /** Loads the whole knowledge base rooted at `kbRoot` — the directory holding `bundles/`. */
@@ -295,3 +335,68 @@ object KbStore:
             case s => acc / s
         }
         Some(resolved)
+
+/** How a register record names the record that replaced it, read the same way by both registers.
+  *
+  * OKF v0.3 §5.4 defines `superseded_by` as a path, and reads it only with `status: deprecated`. The id stays the
+  * record's identity; only the reference is a path, so that an OKF consumer outside this tooling can follow it.
+  */
+enum SuccessorRef:
+  /** The OKF form. `file` is where the path points, or None when it is a URL and so points at no record. */
+  case ByPath(written: String, file: Option[Path])
+
+  /** A bare record id, the form the registers used before OKF v0.3. Accepted for one release, with a warning. */
+  case ById(written: String, id: String)
+
+object SuccessorRef:
+  def of(d: Doc): Option[SuccessorRef] = d.fm.supersededBy.map { raw =>
+    raw.toIntOption.filter(_ => raw.forall(_.isDigit)) match
+      case Some(n) => ById(raw, f"$n%04d")
+      case None => ByPath(raw, KbStore.resolveLink(d, LinkRef("", raw, 1)))
+  }
+
+/** The `superseded_by` rules, shared by the intent and decision registers.
+  *
+  * `records` is every record of the same register in the same bundle, because a path to any other file does not name a
+  * successor. `R` is the register's own record type.
+  */
+final class Supersession[R](records: Seq[R], doc: R => Doc, id: R => String):
+
+  private def targets(ref: SuccessorRef): Seq[R] = ref match
+    case SuccessorRef.ByPath(_, file) =>
+      // Compared as rendered paths: a nested destination arrives as one segment holding a `/`, a listed file as several.
+      file.map(KbPath.render).toSeq.flatMap(f => records.filter(r => KbPath.render(doc(r).file) == f))
+    case SuccessorRef.ById(_, wanted) => records.filter(id(_) == wanted)
+
+  /** The records that `superseded_by` names. More than one only when a legacy id is itself ambiguous. */
+  def successors(r: R): Seq[R] = SuccessorRef.of(doc(r)).toSeq.flatMap(targets)
+
+  /** What any record with `superseded_by` owes, whatever state it is in. `unknownCheck` and `noun` are the register's
+    * own name for the finding and for its records.
+    */
+  def findings(where: String, r: R, unknownCheck: String, noun: String): Seq[Finding] =
+    SuccessorRef.of(doc(r)).toSeq.flatMap { ref =>
+      val named = targets(ref)
+
+      val unknown = Option.when(named.isEmpty) {
+        val written = doc(r).fm.supersededBy.getOrElse("")
+        Finding(Severity.Error, unknownCheck, where, Some(1), s"`superseded_by: $written` names no $noun in this bundle",
+          Some("write the path of the successor record, e.g. /0043-some-slug.md"))
+      }
+
+      val notDeprecated = Option.when(!doc(r).fm.status.contains("deprecated")) {
+        Finding(Severity.Error, "superseded-by-not-deprecated", where, Some(1),
+          "`superseded_by` is set without `status: deprecated`, and OKF consumers read `superseded_by` only with `status: deprecated`",
+          Some("add `status: deprecated`"))
+      }
+
+      val legacyId = ref match
+        case SuccessorRef.ById(written, _) if named.nonEmpty =>
+          val paths = named.map(t => s"`superseded_by: ${doc(t).bundlePath}`").mkString(" or ")
+          Some(Finding(Severity.Warn, "superseded-by-id", where, Some(1),
+            s"`superseded_by: $written` is a record id, and OKF reads the value as a path; write $paths",
+            Some("ids are accepted for one release only")))
+        case _ => None
+
+      Seq(unknown, notDeprecated, legacyId).flatten
+    }

@@ -1,5 +1,5 @@
 ---
-okf_version: "0.2"
+okf_version: "0.3"
 title: "Morphir Configuration"
 description: "The shared Morphir configuration model, its TOML and YAML serializations, and the implementation status of layered discovery and merging."
 ---

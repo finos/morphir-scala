@@ -8,7 +8,8 @@ breaking: false
 created: 2026-08-14
 state_since: 2026-10-31
 tags: [toolkit, modules]
-superseded_by: 0043
+status: deprecated
+superseded_by: /0043-remove-the-classic-zio-based-morphir-library.md
 ---
 
 # 0028 — Remove or absorb morphir/toolkit

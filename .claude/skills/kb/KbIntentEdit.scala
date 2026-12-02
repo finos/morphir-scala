@@ -131,11 +131,27 @@ object KbIntentEdit:
         case Some(ref) => KbIntent.resolveRef(kb, ref)
     }
 
-    val badSuccessor = t.supersededBy.flatMap { s =>
-      Option.when(KbIntent.find(b, s).isEmpty)(s"no intent `$s` in ${b.label}")
-    }
+    // `--by` takes an id because an author types ids, but what is written is a path to one file. An id that two
+    // records share therefore has to be settled here rather than by sort order.
+    val successor: Either[String, Option[Intent]] =
+      if t.to != IntentState.Superseded then Right(None)
+      else
+        val (named, candidates) = t.supersededBy match
+          case Some(s) => (s, KbIntent.findAll(b, s))
+          case None => (i.supersededBy.getOrElse(""), KbIntent.supersession(b).successors(i))
+        candidates match
+          case Seq(one) => Right(Some(one))
+          case Seq() => Left(s"no intent `$named` in ${b.label}")
+          case many => Left(s"`$named` names ${many.size} intents; give a slug: ${many.map(_.slug).mkString(", ")}")
 
-    (missing orElse badRef orElse badSuccessor) match
+    // Superseding is the only transition that writes OKF's lifecycle keys, so leaving Superseded takes them away again.
+    // Otherwise a revived intent would still tell every OKF consumer that it is not current.
+    val lifecycle: Seq[(String, Option[String])] = successor.toOption.flatten match
+      case Some(s) => Seq("status" -> Some("deprecated"), "superseded_by" -> Some(s.doc.bundlePath))
+      case None if i.state.contains(IntentState.Superseded) => Seq("status" -> None, "superseded_by" -> None)
+      case None => Nil
+
+    (missing orElse badRef orElse successor.left.toOption) match
       case Some(err) => (Left(err): Either[String, Path] < (Sync & Abort[Throwable]))
       case None =>
         val updates = Seq(
@@ -144,7 +160,7 @@ object KbIntentEdit:
         ) ++
           t.capability.map(c => "capability" -> Some(c)) ++
           t.reason.map(r => "reason" -> Some(yamlStr(r))) ++
-          t.supersededBy.map(s => "superseded_by" -> Some(s)) ++
+          lifecycle ++
           Option.when(t.artifacts.nonEmpty)("artifacts" -> Some(t.artifacts.mkString("[", ", ", "]")))
         setKeys(i.doc.file, updates).andThen(Right(i.doc.file))
 
@@ -220,7 +236,7 @@ object KbIntentEdit:
           val log = dir / "log.md"
           val sb = StringBuilder()
           sb ++= "---\n"
-          sb ++= "okf_version: \"0.2\"\n"
+          sb ++= s"okf_version: \"${KbScaffold.OkfVersion}\"\n"
           sb ++= "title: Intent\n"
           sb ++= "description: \"Work this project means to do, is doing, or has done — with the reasoning behind it.\"\n"
           sb ++= "intent: true\n"

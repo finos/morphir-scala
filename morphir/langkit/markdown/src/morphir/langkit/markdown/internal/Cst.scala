@@ -175,6 +175,9 @@ private[markdown] object CstParser:
       val all = merged(markers, own)
       MdCstNode.BlockQuote(assembleRegion(source, span, all, children), span)
 
+    case CstFragment.FootnoteDefinition(label, span, own, children) =>
+      MdCstNode.FootnoteDefinition(label, assembleRegion(source, span, merged(markers, own), children), span)
+
     case CstFragment.BulletList(bullet, tight, span, items) =>
       MdCstNode.BulletList(bullet, tight, assembleRegion(source, span, markers, items), span)
 
@@ -454,6 +457,14 @@ private[markdown] object CstParser:
         note      <- collected.linkAt(span.offset)
         node      <- linkNode(source, span, note, note.alt.getOrElse(Chunk.empty), markers, notes, image = true)
       yield node
+
+    case MdNode.FootnoteReference(label, _, MdMeta(Present(span), _))
+        if span.length > 3 && span.end <= source.length && source.startsWith("[^", span.offset) =>
+      val children =
+        leaf(source, span.offset, span.offset + 2)(MdCstNode.Token(_, _))
+          ++ punchedInterior(source, span.offset + 2, span.end - 1, markers, notes)
+          ++ leaf(source, span.end - 1, span.end)(MdCstNode.Token(_, _))
+      Present(MdCstNode.FootnoteReference(label, children, span))
 
     case MdNode.Emphasis(content, MdMeta(Present(span), _)) =>
       emphasisNode(source, span, content, markers, notes, used = 1, strong = false)

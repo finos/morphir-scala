@@ -87,6 +87,19 @@ class KyoUiCompilerTests extends Test[Any]:
       assert(span.asInstanceOf[UI.Ast.SpanElement].attrs.cssClasses.contains("md-del"))
     }
 
+    "compiles footnotes to a section behind the body, holding one Li per referenced footnote" in {
+      val compiled = children(compile(
+        MdNode.Paragraph(Chunk(MdNode.FootnoteReference("q3", "q3", meta)), meta),
+        MdNode.FootnoteDefinition("q3", Chunk(MdNode.Paragraph(prose("a"), meta)), meta),
+        MdNode.FootnoteDefinition("unused", Chunk(MdNode.Paragraph(prose("b"), meta)), meta)
+      ))
+      assert(compiled.size == 2)
+      val reference = compiled(0).asInstanceOf[UI.Ast.P].children.flatMap(children).head
+      assert(reference.asInstanceOf[UI.Ast.SpanElement].attrs.cssClasses.contains("md-footnote-ref"))
+      val list = compiled(1).asInstanceOf[UI.Ast.Section].children.flatMap(children).head
+      assert(list.asInstanceOf[UI.Ast.Ol].children.flatMap(children).count(_.isInstanceOf[UI.Ast.Li]) == 1)
+    }
+
     "prepends the checked-box markup to a ticked task-list item" in {
       val taskItem = MdNode.ListItem(Chunk(MdNode.Paragraph(prose("done"), meta)), checked = Present(true), meta = meta)
       val li       = children(
@@ -165,6 +178,39 @@ class KyoUiCompilerTests extends Test[Any]:
         assert(html.split("<tbody", -1).length - 1 == 1, html)
         assert(html.contains("md-thead"))
       }
+
+    /** The running example of cmark-gfm's structure: numbers, one section behind the body, and a link each way. */
+    "renders a numbered reference, and one footnotes section that links back to it" in
+      render(
+        MdNode.Paragraph(prose("Revenue grew").append(MdNode.FootnoteReference("q3", "q3", meta)), meta),
+        MdNode.FootnoteDefinition("q3", Chunk(MdNode.Paragraph(prose("Quarterly report."), meta)), meta),
+        MdNode.FootnoteDefinition("unused", Chunk(MdNode.Paragraph(prose("Never referenced."), meta)), meta)
+      ).map { html =>
+        def occurrences(part: String): Int = html.split(java.util.regex.Pattern.quote(part), -1).length - 1
+        assert(occurrences("md-footnote-ref") == 1, html)
+        assert(occurrences("id=\"fnref-q3\"") == 1, html)
+        assert(occurrences("href=\"#fn-q3\"") == 1, html)
+        assert(occurrences("<section") == 1, html)
+        assert(occurrences("<li") == 1, html)
+        assert(occurrences("id=\"fn-q3\"") == 1, html)
+        assert(occurrences("href=\"#fnref-q3\"") == 1, html)
+        assert(html.indexOf("<section") > html.indexOf("Revenue grew"), html)
+        assert(!html.contains("Never referenced"), html)
+      }
+
+    "links back to every reference, and encodes a label that would break out of its attribute" in {
+      val label     = "\"><script>"
+      val reference = MdNode.FootnoteReference(label, label, meta)
+      render(
+        MdNode.Paragraph(Chunk(reference, reference), meta),
+        MdNode.FootnoteDefinition(label, Chunk(MdNode.ThematicBreak(meta)), meta)
+      ).map { html =>
+        assert(!html.contains("<script"), html)
+        assert(html.contains("href=\"#fnref-%22%3E%3Cscript%3E\""), html)
+        assert(html.contains("href=\"#fnref-%22%3E%3Cscript%3E-2\""), html)
+        assert(html.contains("id=\"fnref-%22%3E%3Cscript%3E-2\""), html)
+      }
+    }
 
     "renders an empty document without raising" in
       render().map(html => assert(html.isEmpty))

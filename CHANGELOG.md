@@ -8,7 +8,32 @@ a release.
 
 ## [0.5.0-M14]
 
+### Added
+- `morphir-langkit-markdown` reads and writes footnotes: `[^label]` references and `[^label]: …` definitions. Turn them
+  on with `MdExtension.Footnotes`. `MdProfile.gfm` does not include them, because the GitHub Flavored Markdown
+  specification does not define them; for GitHub's behavior, use `MdProfile.gfm.withExtension(MdExtension.Footnotes)`.
+  The AST has `MdNode.FootnoteDefinition` and `MdNode.FootnoteReference`, the CST has the matching nodes, and the `dsl`
+  has `footnote` and `footnoteRef`. The ScalaTags writer renders footnotes as cmark-gfm does, and passes its 3 footnote
+  examples. The kyo-ui writer renders the same structure.
+- `morphir-knowledge-okf` has `Concept.citations` and `Concept.citedSources`, which pair each footnote in a concept with
+  the `sources` entry that it names.
+- `morphir-knowledge-okf` walks and validates a set of Open Knowledge Format bundles. `Knowledge` places bundles in one
+  store, and `Graph` holds the links between their documents: backlinks, broken links, orphans, related documents and
+  supersession chains. `Okf.validate` runs rule sets and gives a `Report` of ordered findings. `RuleSets` has the OKF
+  v0.3 conformance rules and advisory rules, with the rule names of mission-control v0.3.0. A `Profile` adds vocabulary,
+  rules, severities, links and asset classification. The README of the module has an example, and the differences from
+  mission-control.
+- `morphir-knowledge-okf` reads validation rules from YAML rule packs, in the format of mission-control v0.3.0.
+  `RulePack.parse` gives a pack or an error with its line, and `PackLoad` keeps an invalid pack from stopping the others.
+  A pack runs as a `Profile`. `RulePlan.merge` combines a policy root, bundle layers and the command line, where a lower
+  layer can only make the rules stricter unless the policy root allows more. `PackTest.compare` compares the test cases
+  of a pack with a fixture run. A parity suite runs the 34 rule-pack tests of mission-control.
+
 ### Changed
+- **Breaking (source):** `Compiler` in `morphir-langkit-markdown` has three new abstract methods, `footnoteReference`,
+  `footnoteItem` and `footnotes`. Add them to each `Compiler` that you wrote. `MdNode.FlowContent` now includes
+  `FootnoteDefinition`, and `MdNode.PhrasingContent` includes `FootnoteReference`. Add a case to each exhaustive match
+  over these types, over `MdNode`, or over `MdCstNode`.
 - The OpenSpec tasks use the pinned `mission-control-tools` 0.1.1 binary instead of the copied MoonBit script.
   The repository no longer installs MoonBit, and `mise run openspec:test` is removed; use `mise run openspec:verify`.
 - `mission-control-tools` moves from 0.1.1 to 0.1.3, which accepts OpenSpec 2.2 in `openspec:setup`. OpenSpec stays
@@ -17,6 +42,33 @@ a release.
   the new `openspec` skill, which answers OpenSpec questions and routes requests. The copies in `.cursor/`, `.gemini/`,
   `.github/` and `.opencode/` are removed; those agents read `.agents/skills/`. On Windows, clone with
   `core.symlinks` set to `true` to get the links. The commands do not change.
+- `morphir-knowledge-okf` reads bundles as an Open Knowledge Format v0.3 consumer. A bundle needs no root `index.md` and
+  no `okf_version`. One unreadable document no longer fails `Bundle.parse`. Frontmatter values are read leniently: a
+  null, an empty string and an empty list are absent, one item is a list with one item, and unknown top-level keys are
+  kept in `Frontmatter.extensions`. Concept bodies are parsed with `Okf.markdownProfile`, so GFM tables and footnotes
+  are nodes and no longer text. `Concept.warnings` lists the values that do not have the defined shape.
+  `OkfPath.resolve` and `Bundle.resolve` resolve a path field such as `superseded_by`. `Concept.lineOf` gives the line
+  of a span. These changes are source-incompatible:
+  - `Bundle.okfVersion` moves to `Bundle.metadata.okfVersion`, and is now a `Maybe[String]`.
+  - `Bundle.index` is now a `Maybe[Concept]`.
+  - `Bundle.concepts` holds only files with a non-empty `type`. The other `.md` files are in `Bundle.skipped`, files that
+    do not end in `.md` are in `Bundle.assets`, and unreadable documents are in `Bundle.invalid`. A path with a segment
+    that starts with `.` is left out.
+  - `OkfError.MissingBundleIndex` is removed. Check `Bundle.index` instead.
+  - `OkfError.InvalidFrontmatter` has two more fields, the `path` of the document and the `line` of the problem.
+  - `Bundle` has a new last field, `profileFailures`, with a default. `Bundle.load` fills it, and `Bundle.parse` does not
+    change. A pattern match on `Bundle(...)` needs one more pattern, and compiled callers of the constructor must be
+    recompiled.
+  - `DocKind.of(path)` is replaced by `DocKind.classify(path, frontmatter)`, and `DocKind` has a new case, `Skipped`.
+  - `Frontmatter.status` is a `Maybe[Status]`, and `Frontmatter.staleAfter` is a `Maybe[StaleAfter]`. `Status.raw` gives
+    the text. `Concept.effectiveStatus`, `isCurrent` and `isStale(now)` apply the rules for absent and malformed values.
+  - `Frontmatter` has new fields between the old ones, so construct it with named arguments. It no longer derives
+    `Schema`; use `Frontmatter.parse`.
+
+### Fixed
+- The Markdown parser in `morphir-langkit-markdown` no longer throws on a heading behind a tab in a block quote or a
+  list item, or on a link destination that ends at a backslash at the end of the text.
+- `kb check` in the kb skill runs its checks again. It exited with 0 and checked nothing.
 
 ## [0.5.0-M13] - 2026-10-31
 

@@ -175,7 +175,7 @@ morphir-scala/
 └── .config/mise/            # Mise task definitions
 ```
 
-Knowledge bundles under `kb/bundles/` follow the [Open Knowledge Format](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md);
+Knowledge bundles under `kb/bundles/` follow the [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md);
 see [kb/AGENTS.md](./kb/AGENTS.md) before authoring or editing one.
 
 Modules are configured per-directory in `package.mill.yaml` files. YAML is the default; a `.mill` file is the escape

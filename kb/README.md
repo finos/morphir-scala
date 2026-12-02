@@ -7,11 +7,10 @@ agents can navigate.
 Bundles here conform to the **Open Knowledge Format (OKF)**, an open specification for expressing knowledge as a
 directory tree of markdown concept documents with YAML frontmatter.
 
-- Open Knowledge Format: <https://github.com/GoogleCloudPlatform/knowledge-catalog/tree/main/okf>
-- OKF specification (SPEC.md): <https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md>
-- Knowledge Catalog project: <https://github.com/GoogleCloudPlatform/knowledge-catalog>
+- Open Knowledge Format: <https://github.com/open-knowledge-format/open-knowledge-format>
+- OKF specification (SPEC.md): <https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md>
 
-Bundles currently target **OKF v0.2**.
+Bundles currently target **OKF v0.3**.
 
 ## Layout
 

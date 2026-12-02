@@ -12,9 +12,6 @@ import morphir.langkit.markdown.*
  * construct this learns to recognise turns text that used to be literal into a typed node, so the set of cases grows
  * while the entry point does not.
  */
-/** A link reference definition: what a `[label]: destination "title"` line contributes. */
-private[markdown] final case class LinkDefinition(destination: String, title: Maybe[String])
-
 private[markdown] object InlineParser:
 
   /**
@@ -93,7 +90,7 @@ private[markdown] object InlineParser:
   def parse(
       text: String,
       sourceOffsetAt: Int => Int,
-      definitions: Map[String, LinkDefinition] = Map.empty,
+      definitions: Definitions = Definitions.empty,
       notes: Maybe[InlineNotes] = Absent
   )(using MdProfile): Chunk[MdNode.PhrasingContent] =
     ExtendedAutolinks.extendAutolinks(parseNested(text, sourceOffsetAt, definitions, notes), text, sourceOffsetAt)
@@ -109,7 +106,7 @@ private[markdown] object InlineParser:
   private def parseNested(
       text: String,
       sourceOffsetAt: Int => Int,
-      definitions: Map[String, LinkDefinition] = Map.empty,
+      definitions: Definitions = Definitions.empty,
       notes: Maybe[InlineNotes] = Absent
   )(using MdProfile): Chunk[MdNode.PhrasingContent] =
     val items = scanItems(text, sourceOffsetAt, definitions, notes)
@@ -145,7 +142,7 @@ private[markdown] object InlineParser:
   private def scanItems(
       text: String,
       sourceOffsetAt: Int => Int,
-      definitions: Map[String, LinkDefinition],
+      definitions: Definitions,
       notes: Maybe[InlineNotes]
   )(using MdProfile): scala.collection.mutable.ArrayBuffer[Item] =
     val items        = scala.collection.mutable.ArrayBuffer.empty[Item]
@@ -333,7 +330,7 @@ private[markdown] object InlineParser:
       text: String,
       index: Int,
       sourceOffsetAt: Int => Int,
-      definitions: Map[String, LinkDefinition],
+      definitions: Definitions,
       notes: Maybe[InlineNotes]
   ): Maybe[(Int, MdNode.PhrasingContent)] =
     val char = text.charAt(index)
@@ -467,10 +464,15 @@ private[markdown] object InlineParser:
       (text.charAt(index) == '!' && index + 1 < text.length && text.charAt(index + 1) == '[')
 
   /**
-   * Parse a link or image beginning at `start`, whose label opens at `open`.
+   * Parse a link, an image or a footnote reference beginning at `start`, whose label opens at `open`.
    *
-   * Returns the index just past the construct and the node, or [[kyo.Absent]] when the text is not a link after all —
+   * Returns the index just past the construct and the node, or [[kyo.Absent]] when the text is none of them after all —
    * in which case the bracket is ordinary text.
+   *
+   * The order is cmark-gfm's, from `handle_close_bracket`: an inline link, then every form of reference link, and a
+   * footnote only when none of them resolved. A `[^a][nope]` whose second label names nothing is therefore a footnote
+   * reference with `[nope]` behind it. An image is never a footnote: `![^a]` fails here as an image, leaves its `!` as
+   * text, and is asked again from the bracket.
    */
   private def linkAt(
       text: String,
@@ -478,7 +480,7 @@ private[markdown] object InlineParser:
       open: Int,
       image: Boolean,
       sourceOffsetAt: Int => Int,
-      definitions: Map[String, LinkDefinition],
+      definitions: Definitions,
       notes: Maybe[InlineNotes]
   ): Maybe[(Int, MdNode.PhrasingContent)] =
     labelEnd(text, open) match
@@ -540,8 +542,20 @@ private[markdown] object InlineParser:
               case Absent => Absent
           else Absent
 
+        def footnoteForm: Maybe[(Int, MdNode.PhrasingContent)] =
+          // A label is read raw, the way a link label is: nothing between the brackets is an inline construct.
+          if image || label.length < 2 || label.charAt(0) != '^' then Absent
+          else
+            val written = label.substring(1)
+            definitions.footnoteNamed(written).map { identifier =>
+              val end = close + 1
+              (end, MdNode.FootnoteReference(written, identifier, MdMeta.at(spanOf(start, end, sourceOffsetAt))))
+            }
+
         if inlineForm.isDefined then inlineForm
-        else referenceForm(text, open, close, label, sourceOffsetAt, definitions, build, record)
+        else
+          val reference = referenceForm(text, open, close, label, sourceOffsetAt, definitions, build, record)
+          if reference.isDefined then reference else footnoteForm
 
   /**
    * The three reference forms: `[text][label]`, the collapsed `[text][]`, and the shortcut `[text]`.
@@ -555,7 +569,7 @@ private[markdown] object InlineParser:
       close: Int,
       label: String,
       sourceOffsetAt: Int => Int,
-      definitions: Map[String, LinkDefinition],
+      definitions: Definitions,
       build: (Int, String, Maybe[String], Boolean) => Maybe[(Int, MdNode.PhrasingContent)],
       record: (
           LinkForm,
@@ -578,11 +592,11 @@ private[markdown] object InlineParser:
     // The shortcut and collapsed forms take the link text as their label, and the text may hold what a label may not.
     if !isLabel(referenceLabel) then Absent
     else
-      definitions.get(normalizeLabel(referenceLabel)) match
+      definitions.linkNamed(referenceLabel) match
         // Normalised here rather than when the definition was recorded, so a definition keeps the destination the author
         // wrote and every use of it is encoded the same way an inline destination would be: `/φου` reaches the writer as
         // `/%CF%86%CE%BF%CF%85`.
-        case Some(definition) =>
+        case Present(definition) =>
           val built = build(end, definition.destination, definition.title, true)
           if built.isDefined then
             explicit match
@@ -592,7 +606,7 @@ private[markdown] object InlineParser:
                 else record(LinkForm.ReferenceFull, Absent, Absent, Present((start = close + 2, end = secondClose)))
               case Absent => record(LinkForm.ReferenceShortcut, Absent, Absent, Absent)
           built
-        case None => Absent
+        case Absent => Absent
 
   /**
    * Where a link *label* closes: at the first `]` that no backslash escapes.
@@ -681,7 +695,8 @@ private[markdown] object InlineParser:
           var broken = false
           while !broken && cursor < text.length do
             val char = text.charAt(cursor)
-            if char == '\\' then cursor += 2
+            // A backslash may be the last character, and then there is nothing after it to skip.
+            if char == '\\' then cursor = math.min(cursor + 2, text.length)
             else if char == '(' then { depth += 1; cursor += 1 }
             else if char == ')' then
               if depth == 0 then broken = true
@@ -993,7 +1008,7 @@ private[markdown] object InlineParser:
     case _                         => false
 
   /** The plain text of a label, which is what an `alt` attribute can hold. */
-  private def plainText(label: String, definitions: Map[String, LinkDefinition]): String =
+  private def plainText(label: String, definitions: Definitions): String =
     parseNested(label, identity, definitions).map(plainOf).mkString
 
   /** Flatten a node to the text an attribute can carry: markup contributes its content, not its markers. */
@@ -1009,6 +1024,8 @@ private[markdown] object InlineParser:
     case MdNode.InlineHtml(_, _) => ""
     // A break in alt text is the line ending it stands for; the `alt` attribute has no markup to carry it.
     case MdNode.Break(_) => "\n"
+    // A footnote's number is the fold's to give, and an attribute cannot hold the link; cmark-gfm writes nothing too.
+    case MdNode.FootnoteReference(_, _, _) => ""
 
   private[internal] def spanOf(start: Int, end: Int, sourceOffsetAt: Int => Int): Span =
     Span.fromStartEnd(sourceOffsetAt(start), sourceOffsetAt(end))

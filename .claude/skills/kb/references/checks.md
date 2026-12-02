@@ -15,19 +15,21 @@ Exit code is non-zero when there is at least one error, or with `--strict`, at l
 
 | Check | Means | Fix |
 | ----- | ----- | --- |
-| `concept-missing-type` | A concept has no `type` — the one universally required OKF field | Add `type:`. Reuse a type already used in the bundle rather than coining a near-synonym |
-| `concept-no-frontmatter` | A `.md` file inside a bundle has no frontmatter block at all | Add frontmatter, or move the file out of the bundle if it is not a concept |
+| `concept-missing-type` | A file has frontmatter but no `type`, the one field OKF requires of a concept | Add `type:`. Reuse a type already used in the bundle rather than coining a near-synonym |
+| `concept-no-frontmatter` | An authored `.md` file inside a bundle has no frontmatter block. Repository policy: OKF consumers skip the file | Add frontmatter, or move the file out of the bundle if it is not a concept |
 | `frontmatter-invalid` | The YAML did not parse | Read the message; usually an unquoted `:` in a title or description, or a duplicate key |
 | `subindex-has-frontmatter` | A non-root `index.md` carries frontmatter | Delete it. Only the bundle-root `index.md` has frontmatter |
+| `log-has-frontmatter` | A `log.md`, at any level, carries frontmatter | Delete it. Bundle metadata goes in the bundle-root `index.md` |
 | `link-broken` | A link target does not exist | Fix the path. Bundle-relative links start at the **bundle** root, not the kb root |
-| `readme-in-bundle` | A `README.md` sits inside a bundle, where it parses as a concept | Move its content into `index.md`. `README.md` belongs to grouping directories |
+| `readme-in-bundle` | A `README.md` sits inside a bundle. Repository policy: OKF consumers skip the file, so they never read it | Move its content into `index.md`. `README.md` belongs to grouping directories |
 | `stray-markdown` | A `.md` file under `bundles/` belongs to no bundle | Either its directory is missing `okf_version` in `index.md`, or the file is misplaced |
 | `link-escapes-bundle` | A bundle-relative link climbs above the bundle root with `..` | Use an ordinary relative path to reach another bundle. Such a link often still resolves on disk — the filesystem collapses the `..` — so `link-broken` stays silent while the link means something other than it says |
 | `decision-no-id` | A decision record's filename does not start with a numeric id | Rename it `NNNN-slug.md` |
 | `decision-duplicate-id` | Two decision records in one bundle share an id | Renumber one. Ids are unique per bundle, not globally |
 | `decision-state-unknown` | A decision record has no `state`, or one that is not recognized | One of `Proposed`, `Accepted`, `Superseded`, `Withdrawn` |
 | `decision-superseded-no-successor` | `state: Superseded` with no `superseded_by` | Name the record that replaced it, or a reader has nowhere to go |
-| `decision-superseded-unknown` | `superseded_by` names no record in the bundle | Fix the id |
+| `decision-superseded-unknown` | `superseded_by` names no decision record in the bundle | Write the path of the successor, e.g. `/decisions/0009-some-slug.md` |
+| `superseded-by-not-deprecated` | An intent or a decision record has `superseded_by` but not `status: deprecated` | Add `status: deprecated`. OKF consumers read `superseded_by` only with it |
 | `decision-supersedes-unknown` | `supersedes` names no record in the bundle | Fix the id |
 | `decision-withdrawn-no-reason` | `state: Withdrawn` with no `reason` | Say why. A withdrawal without a reason is worthless six months on |
 | `sync-projection-broken` | A mirrored file cannot be reduced to its upstream form — its `# kb:begin` … `# kb:end` region is damaged | See below |
@@ -38,6 +40,10 @@ A broken link is an error here even though OKF treats dangling links as "not-yet
 describing *consumers*, and this is a producer-side linter. Nothing reading a bundle should fail on a dangling link;
 a linter may still complain about one. Within a single repository a dangling link is nearly always a typo, and the
 cost of the occasional false positive is lower than the cost of silent rot.
+
+`readme-in-bundle` and `concept-no-frontmatter` are errors for the same reason. OKF v0.3 lets a bundle hold an untyped
+`.md` file, and consumers skip it. Here, such a file is nearly always a concept that lost its frontmatter, or an
+orientation page that nobody will read.
 
 Where a knowledge base genuinely links forward to unwritten work, `kb check --allow-dangling` downgrades it to a
 warning. Otherwise, if you mean to point at something unwritten, say so in prose rather than linking.
@@ -53,12 +59,14 @@ warning. Otherwise, if you mean to point at something unwritten, say so in prose
 | `concept-not-indexed` | A concept is not linked from any index in its bundle | Add the suggested bullet to an index |
 | `index-description-drift` | An index bullet's text differs from the target concept's `description` | Make them match. The hint prints what the concept says |
 | `status-unknown` | `status` is not `draft`, `stable` or `deprecated` | Use one of those, or drop the field |
-| `stale-after-passed` | `stale_after` is in the past | Re-read the source, refresh the content, and push the date out — or drop the field if the content has settled |
+| `stale-after-passed` | The check ran at or after the `stale_after` instant | Re-read the source, refresh the content, and push the date out — or drop the field if the content has settled |
+| `stale-after-malformed` | `stale_after` is neither a date nor a date-time with an offset. OKF consumers never treat such content as fresh | Write `YYYY-MM-DD`, or an RFC 3339 date-time such as `"2026-12-01T15:00:00Z"` |
 | `duplicate-title` | Two concepts in a bundle share a title | Retitle one. Duplicate titles make search results ambiguous |
 | `source-commit-drift` | A source is pinned at one commit but the `.refs/` checkout is at another | See below |
 | `source-path-missing` | A pinned source path no longer exists at the checkout's HEAD | The file moved or was deleted upstream. The pinned URL still resolves on GitHub |
 | `decision-decided-missing` | A decision record has no valid `decided` date | Add `decided: YYYY-MM-DD`. Without it the records cannot be read in sequence |
 | `decision-supersede-not-mutual` | A supersession link points only one way — either a record supersedes another that does not name it in `superseded_by`, or a record names a successor that does not list it in `supersedes` | Write both halves. One-way supersession is how a chain silently breaks — the old record still reads as current |
+| `superseded-by-id` | An intent or a decision record names its successor by id. OKF reads the value as a path | Write the path that the finding gives. Ids are accepted for one release only |
 | `link-broken-upstream` | A link in a **mirrored** document does not resolve | Upstream's own link rot. Fix it upstream and export, or leave it |
 | `sync-untracked` | Upstream has a file a manifest mapping selects, and `sync.lock.yaml` does not list it | `kb sync pull` imports it |
 | `sync-upstream-drift` | Upstream has moved on since the last import, and the local copy has no edits | `kb sync pull` takes it. Nothing here is lost — that is what "no edits" means |
@@ -66,6 +74,20 @@ warning. Otherwise, if you mean to point at something unwritten, say so in prose
 | `sync-deleted-upstream` | A mirrored file is no longer present upstream | `kb sync pull --prune` removes it here too, if that is what you want |
 | `sync-deleted-upstream-edited` | Gone upstream, but carrying local edits — an **error**, because the edit is unrecoverable if discarded | Restore the file upstream and export, or revert the edit. Nothing prunes or overwrites it in the meantime. |
 | `sync-injection-stale` | A mirrored file's `# kb:begin` block does not say what `sync.yaml` now implies — usually a `type_map` edit that was never applied | `kb sync pull` rewrites the block in place. Keys you added inside the fence are kept |
+
+### On `superseded_by`
+
+`superseded-by-not-deprecated` and `superseded-by-id` apply to both registers. `kb check` reports them for decision
+records. `kb intent check` reports them for intents, with `intent-superseded-unknown` for a path or an id that names no
+intent in the bundle. `mise run kb:check` runs both commands.
+
+### On `stale_after`
+
+The value is an instant, read exactly as written, quoted or not. `YYYY-MM-DD` is the start of that day in UTC. Any
+other value must be an RFC 3339 date-time with an offset. A concept is stale from that instant on.
+
+The check measures at the current instant. `--now <instant>` measures at another one, and `--date <YYYY-MM-DD>`
+measures at the start of that day in UTC. `--now` wins when both are given.
 
 ### On `index-description-drift`
 
@@ -120,7 +142,7 @@ are all comparisons against upstream, and there is nothing to compare against.
 
 Mirrored documents are also held to a *looser* structural standard than authored ones, because their frontmatter
 belongs to upstream. `concept-missing-title`, `concept-missing-description`, `status-unknown`, `stale-after-passed`,
-`duplicate-title` and `frontmatter-unknown-key` are all suppressed for them; demanding OKF's vocabulary of somebody
+`stale-after-malformed`, `duplicate-title` and `frontmatter-unknown-key` are all suppressed for them; demanding OKF's vocabulary of somebody
 else's Docusaurus keys would bury the findings that are actually yours to fix. `concept-missing-type` still applies,
 with a different message: `kb sync pull` injects `type`, so its absence means the injection failed.
 
@@ -133,7 +155,7 @@ why `kb sync pull` regenerates the bundle index below its `<!-- kb:sources -->` 
 
 | Check | Means |
 | ----- | ----- |
-| `frontmatter-unknown-key` | A frontmatter key recognized by neither OKF v0.2 nor this tooling. Keys this tooling defines — the intent and decision registers' — are listed in `Frontmatter.ProducerKnown` and are not reported; anything else is a heads-up, not a complaint |
+| `frontmatter-unknown-key` | A frontmatter key recognized by neither OKF v0.3 nor this tooling. Keys that start with `x-` are OKF extension keys and are not reported. Keys this tooling defines — the intent and decision registers' — are listed in `Frontmatter.ProducerKnown` and are not reported; anything else is a heads-up, not a complaint |
 | `source-ref-missing` | No reference checkout exists for a pinned GitHub source, so it could not be verified. Add one with `/squire reference repo add` |
 
 Info findings are hidden unless you pass `--verbose`.

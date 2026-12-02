@@ -85,6 +85,14 @@ enum MdCstNode derives CanEqual:
   /** A `[label]: destination "title"` definition, unresolved. Its interior stays verbatim until inlines graduate. */
   case LinkReferenceDefinition(children: Chunk[MdCstNode], span: Span)
 
+  /**
+   * A footnote definition. Its first child is the marker [[Token]] — `[^label]:` and the whitespace after it — and
+   * continuation-line indentation appears as tokens too, the way it does in a [[ListItem]].
+   *
+   * `label` repeats the marker's own spelling, so a consumer need not cut it back out of the token.
+   */
+  case FootnoteDefinition(label: String, children: Chunk[MdCstNode], span: Span)
+
   /** An inline code span: backtick-run [[Token]]s around the raw [[Text]] between them. */
   case CodeSpan(children: Chunk[MdCstNode], span: Span)
 
@@ -140,6 +148,14 @@ enum MdCstNode derives CanEqual:
   /** A `~~`-delimited run. The delimiters are `Token` children, as they are for [[Emphasis]]. */
   case Strikethrough(children: Chunk[MdCstNode], span: Span)
 
+  /**
+   * A footnote reference: `[^`, the label as [[Text]], `]`. Only a label some definition answers gets this node; any
+   * other stays prose.
+   *
+   * `label` is the reference's own spelling. The definition it answers to is a resolution, so it is lowering's to find.
+   */
+  case FootnoteReference(label: String, children: Chunk[MdCstNode], span: Span)
+
   /** A hard line break, spelled as the author wrote it: trailing spaces or a backslash, then the line ending. */
   case HardBreak(children: Chunk[MdCstNode], span: Span)
 
@@ -194,6 +210,7 @@ enum MdCstNode derives CanEqual:
     case TableCell(children, _)               => children
     case TableDelimiterRow(children, _)       => children
     case LinkReferenceDefinition(children, _) => children
+    case FootnoteDefinition(_, children, _)   => children
     case CodeSpan(children, _)                => children
     case Autolink(children, _)                => children
     case ExtendedAutolink(children, _)        => children
@@ -202,6 +219,7 @@ enum MdCstNode derives CanEqual:
     case Image(_, _, _, _, children, _)       => children
     case Emphasis(_, _, children, _)          => children
     case Strikethrough(children, _)           => children
+    case FootnoteReference(_, children, _)    => children
     case HardBreak(children, _)               => children
     case Escape(children, _)                  => children
     case Entity(children, _)                  => children

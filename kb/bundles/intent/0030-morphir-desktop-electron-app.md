@@ -8,7 +8,8 @@ breaking: false
 created: 2026-08-15
 state_since: 2026-08-28
 tags: [desktop, electron, ui]
-superseded_by: 0039
+status: deprecated
+superseded_by: /0039-remove-the-electron-desktop-ui-in-favor-of-finos-morphir-ui.md
 ---
 
 # 0030 — morphir-desktop Electron app

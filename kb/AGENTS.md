@@ -9,10 +9,10 @@ is the primary source of truth for authoring and consuming knowledge bundles her
 compiled, referenced by the Mill build, or shipped as part of a published artifact — it is documentation-as-data,
 read by humans and agents.
 
-Bundles conform to the **Open Knowledge Format (OKF)**, currently **v0.2**:
+Bundles conform to the **Open Knowledge Format (OKF)**, currently **v0.3**:
 
-- Spec: <https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md>
-- OKF overview: <https://github.com/GoogleCloudPlatform/knowledge-catalog/tree/main/okf>
+- Spec: <https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md>
+- OKF overview: <https://github.com/open-knowledge-format/open-knowledge-format>
 
 When this file and the spec disagree, the spec wins — and the disagreement is a bug in this file worth fixing.
 
@@ -20,7 +20,7 @@ When this file and the spec disagree, the spec wins — and the disagreement is 
 
 ```
 kb/bundles/<bundle-slug>/
-  index.md                 # Bundle root index; the only file that may carry `okf_version`
+  index.md                 # Bundle root index; the only index with frontmatter (the bundle metadata)
   log.md                   # Optional update history
   <concept>.md             # Concept document at bundle root
   <subdirectory>/
@@ -32,7 +32,14 @@ kb/bundles/<bundle-slug>/
 ```
 
 - `<bundle-slug>` is lower-case kebab-case, matching the slug convention used elsewhere in this repo.
-- Every `.md` file that is not `index.md` or `log.md` is a **concept document**.
+- An `.md` file that is not `index.md` or `log.md`, and whose frontmatter has a non-empty `type`, is a
+  **concept document**.
+- An `.md` file without frontmatter, or without `type`, is not a concept. OKF consumers skip it, and the bundle stays
+  conformant. Repository policy is stricter: `kb check` reports an authored file like that as an error, because here it
+  is nearly always a concept that lost its frontmatter.
+- A file whose name does not end in `.md` is an **asset**. A link, an image or a path field may point to it.
+- OKF excludes files and directories whose names start with `.` from the bundle. `kb check` does not skip them, so do
+  not put `.md` files there.
 - `index.md` and `log.md` are reserved filenames outside a mirrored subtree. Do not use them for concepts.
 - Subdirectories nest freely; depth is a modelling choice, not a spec constraint.
 
@@ -43,9 +50,9 @@ directory from being mistaken for a bundle:
 
 - **A grouping directory gets a `README.md`, never an `index.md`.** An `index.md` is the marker of a bundle root; use
   it there and a consumer will try to walk the group as a bundle.
-- **Never put a `README.md` *inside* a bundle.** Within a bundle, only `index.md` and `log.md` are reserved — every
-  other `.md` file is a concept document, so a `README.md` there would be parsed as a concept missing its required
-  `type` field. Bundle-level orientation belongs in `index.md`.
+- **Never put a `README.md` *inside* a bundle.** OKF consumers skip a `README.md` that has no `type`, so they never read
+  the orientation in it. OKF allows the file; repository policy does not, and `kb check` reports it as an error.
+  Bundle-level orientation belongs in `index.md`.
 
 A group's `README.md` should list its bundles and record any constraints shared across them (which upstream sources
 are authoritative, which are off-limits). Bundles in the same grouping directory are **co-located**. A Glossary or
@@ -109,7 +116,7 @@ Every concept document starts with a YAML frontmatter block.
 ### Required
 
 - `type` — short string naming the kind of concept (`Playbook`, `Glossary`, `Data Dictionary`, `Design Note`, …).
-  This is the only universally required field; consumers route, filter, and present on it. Type values are not
+  This is the only required field of a concept; consumers route, filter, and present on it. Type values are not
   centrally registered, so pick self-explanatory names and reuse the ones already present in the bundle rather than
   inventing near-synonyms.
 
@@ -127,10 +134,11 @@ Every concept document starts with a YAML frontmatter block.
 
 - **Provenance** — `sources`, a list of the materials the concept derives from. Each entry requires `resource` (a
   concrete artifact URL or scope descriptor) and may carry `id` (stable key for per-claim attribution), `title`,
-  `author`, `usage_count`, `last_modified`.
-- **Trust** — `generated` (`by` actor, `at` ISO 8601 datetime) and `verified` (a single mapping or a list of
+  `author`, `usage_count`, `last_modified`. `usage_window` gives the time range for `usage_count`.
+- **Trust** — `generated` (`by` actor, `at` timestamp) and `verified` (a single mapping or a list of
   verification events, each with `by` and `at`).
-- **Lifecycle** — `status` (`draft`, `stable` (default), or `deprecated`) and `stale_after` (`YYYY-MM-DD`).
+- **Lifecycle** — `status` (`draft`, `stable` (default), or `deprecated`), `superseded_by` and `stale_after`. See
+  [Lifecycle](#lifecycle).
 - **Computation** — for `type: Attested Computation` only: `runtime` (required), `parameters` (typed named holes of
   `{ name, type, required }`), `computation`, `executor` (`resource`, `receipt`), `attester`.
 
@@ -150,6 +158,50 @@ generated:
 
 Prose body starts here.
 ```
+
+### Lifecycle
+
+To retire a concept, keep the file and set `status: deprecated`. When another concept replaces it, add `superseded_by`
+with the path of that concept:
+
+```yaml
+status: deprecated
+superseded_by: /publishing-ir.md
+```
+
+OKF consumers read `superseded_by` only with `status: deprecated`. In the intent and decision registers, the checks
+report an error when `superseded_by` is set without `status: deprecated`, or when the path names no record of the same
+register. `kb check` covers decisions, and `kb intent check` covers intents.
+
+`stale_after` is an instant. The concept is stale from that instant on, which means that somebody must check it again.
+Write one of two forms:
+
+- `2026-12-31` is the start of that day in UTC.
+- `"2026-12-31T15:00:00Z"` is an RFC 3339 date-time. It must have an offset.
+
+`kb check` warns when the instant has passed, and when the value is in neither form. `--now` and `--date` fix the
+instant that it compares with.
+
+### Extension keys
+
+OKF allows other keys. Name a new one `x-<producer>-<name>`, for example `x-morphir-owner`, because no OKF version will
+define a key that starts with `x-`. `kb check` reports any other key that neither OKF nor the registers define, at info
+level.
+
+### Body
+
+The body is CommonMark, with GitHub Flavored Markdown tables and `[^label]` footnotes. Do not depend on other
+extensions, because a consumer need not support them.
+
+To cite a source for one claim, use a footnote whose label is the `id` of a `sources` entry:
+
+```markdown
+The encoder writes `formatVersion` first.[^ir-spec]
+
+[^ir-spec]: Morphir IR Specification
+```
+
+The label must equal the `id` exactly. Consumers find the source through the `id`. They do not read the footnote text.
 
 ### Actors
 
@@ -172,7 +224,7 @@ the same work. Picking the wrong one is the most common modelling mistake here.
   produced.
 - **Capability** is plain prose with no extra schema. It is either true or stale.
 - **Decision Record** is numbered `NNNN-slug.md` in a `decisions/` directory, carries `state`, `decided` and
-  `supersedes`/`superseded_by`, and is validated by `kb check`. **It is immutable**: superseded by a later record
+  `supersedes` (ids) and `superseded_by` (the path of the successor), and is validated by `kb check`. **It is immutable**: superseded by a later record
   rather than edited, because its value is the reasoning available at the time.
 
 The distinction that most often needs care is **Decision Record vs Design Note**. A Design Note is updated as
@@ -214,8 +266,10 @@ Do not copy glossary entries back onto the narrative page. [kb/CONTEXT.md](./CON
 `index.md` supports progressive disclosure — it lets a reader or agent see what a directory holds before opening
 anything in it.
 
-- Frontmatter appears **only** in the bundle-root `index.md`, and carries `okf_version: "0.2"`. Every other
-  `index.md` has no frontmatter at all.
+- Frontmatter appears **only** in the bundle-root `index.md`. Every other `index.md` has no frontmatter at all.
+- That frontmatter is the bundle metadata. `okf_version: "0.3"` is required here, because the tooling finds bundles by
+  it. `title` is the display name, and `description` is one sentence on the scope of the bundle and when to use it.
+  `license` is optional: an SPDX expression, or the path of a license file in the bundle.
 - The body is one or more headed sections of bulleted entries:
 
 ```markdown
@@ -229,7 +283,7 @@ anything in it.
 
 ## Log files
 
-`log.md` is optional and may appear at any level of the hierarchy.
+`log.md` is optional and may appear at any level of the hierarchy. It has no frontmatter.
 
 - Date headings use ISO 8601 `YYYY-MM-DD`, newest first.
 - Entries are prose bullets, conventionally prefixed `**Update**`, `**Creation**`, or `**Deprecation**` — suggested
@@ -243,19 +297,21 @@ anything in it.
 ## Adding a new bundle
 
 1. Create `kb/bundles/<bundle-slug>/` — or `kb/bundles/<group>/<bundle-slug>/` — with a kebab-case slug.
-2. Write `index.md` with `okf_version: "0.2"` frontmatter and a body listing the bundle's concepts.
+2. Write `index.md` with `okf_version: "0.3"`, `title` and `description` in its frontmatter, and a body listing the
+   bundle's concepts.
 3. Add concept documents. Give every one a `type`; give nearly every one a `title` and `description`.
 4. Add `log.md` if the bundle's history is worth tracking.
 5. Add the bundle to the **Bundles** table in [README.md](./README.md), using the same description as its `index.md`,
    and to the group's `README.md` if it is in a group.
-6. Re-read the [spec](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) if you are doing
+6. Re-read the [spec](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md) if you are doing
    anything the sections above do not cover — this file is a working summary, not a replacement.
 
 ## Consuming a bundle
 
 Agents should discover concepts by reading `index.md` first, route on `type`, follow cross-links to build up domain
 understanding, and check `status` and `stale_after` before treating content as current. Content marked `draft` or past
-its `stale_after` date is a lead, not a fact. For `Attested Computation` concepts, bind parameters to the sanctioned
+its `stale_after` instant is a lead, not a fact. Content marked `deprecated` is kept for history; follow its
+`superseded_by` when it has one. For `Attested Computation` concepts, bind parameters to the sanctioned
 computation and submit it to the declared executor rather than reimplementing the logic — the separation between
 agent-authored values and machine-sanctioned logic is the point.
 

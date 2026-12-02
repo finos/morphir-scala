@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>okf-validation-engine: design</title>
+<meta name="color-scheme" content="light dark">
+<style>
+:root { color-scheme: light dark; --bg: #fafafa; --fg: #18212f; --muted: #526071;
+  --line: #cbd5e1; --panel: #eef2f6; --link: #075caa; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #111827; --fg: #e5e7eb; --muted: #b0bdce;
+    --line: #475569; --panel: #1e293b; --link: #8cc8ff; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 1rem/1.6 system-ui, sans-serif; }
+main { max-width: 70rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+h1, h2, h3 { line-height: 1.25; overflow-wrap: anywhere; }
+h2 { margin-top: 2rem; border-bottom: 1px solid var(--line); padding-bottom: .4rem; }
+a { color: var(--link); }
+a:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
+.meta { color: var(--muted); }
+.toc, pre, details { background: var(--panel); border: 1px solid var(--line);
+  border-radius: .4rem; padding: 1rem; }
+code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+pre { overflow-x: auto; } pre code { overflow-wrap: normal; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border: 1px solid var(--line); padding: .6rem; text-align: left;
+  overflow-wrap: anywhere; }
+svg { max-width: 100%; height: auto; }
+svg text { fill: var(--fg); font: 13px system-ui, sans-serif; }
+svg .box { fill: var(--panel); stroke: var(--line); }
+svg .arrow { stroke: var(--muted); fill: none; marker-end: url(#head); }
+@media print { main { max-width: none; padding: 0; } pre, tr { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main>
+<h1>okf-validation-engine: design</h1>
+<p class="meta">OpenSpec change | 2026-12-01 | proposed | beads <code>morphir-vve</code> (depends on <code>morphir-kvu</code>)</p>
+
+<nav class="toc" aria-label="Contents">
+<ul>
+<li><a href="#context">Context</a></li>
+<li><a href="#goals">Goals and non-goals</a></li>
+<li><a href="#decisions">Decisions</a>
+  <ul>
+  <li><a href="#trv-1">TRV-1. Knowledge places bundles in one store</a></li>
+  <li><a href="#trv-2">TRV-2. Links come from the AST, lines from spans</a></li>
+  <li><a href="#trv-3">TRV-3. One immutable graph, built once per run</a></li>
+  <li><a href="#val-1">VAL-1. A rule is a pure function</a></li>
+  <li><a href="#val-2">VAL-2. The clock is read once, at the edge</a></li>
+  <li><a href="#val-3">VAL-3. Profiles are a trait with defaults, called defensively</a></li>
+  <li><a href="#val-4">VAL-4. Where we differ from mission-control</a></li>
+  <li><a href="#pack-1">PACK-1. Pack parsing through the generic YAML value</a></li>
+  <li><a href="#pack-2">PACK-2. Layers give a plan per bundle</a></li>
+  <li><a href="#pack-3">PACK-3. No I/O, including pack tests</a></li>
+  <li><a href="#x-1">X-1. Cross-checks against vendored upstream bundles</a></li>
+  </ul>
+</li>
+<li><a href="#risks">Risks and trade-offs</a></li>
+<li><a href="#migration">Migration plan</a></li>
+<li><a href="#open-questions">Open questions</a></li>
+</ul>
+</nav>
+
+<h2 id="context">Context</h2>
+<p>See <a href="proposal.md">proposal.md</a> for the motivation. The requirements are in
+<a href="specs/okf-traversal/spec.md">okf-traversal</a>, <a href="specs/okf-validation/spec.md">okf-validation</a>
+and <a href="specs/okf-rule-packs/spec.md">okf-rule-packs</a>.</p>
+<p>This change starts from the library as <code>okf-0-3-support</code> leaves it:</p>
+<ul>
+<li><code>Bundle.parse(slug, files, assetPaths)</code> gives a <code>Bundle</code> with concepts, skipped documents and
+assets.</li>
+<li>A <code>Concept</code> has lenient <code>Frontmatter</code>, the raw YAML text, an mdast-style body with footnotes
+and tables, <code>citedSources</code>, <code>effectiveStatus</code> and <code>isStale(now)</code>.</li>
+<li><code>OkfPath.resolve</code> resolves a path in one bundle.</li>
+<li>Body spans are measured against the whole file, frontmatter included.</li>
+</ul>
+<p>The reference is moonrockz/mission-control v0.3.0, <code>pkgs/okf</code> and <code>pkgs/okf/packs</code>. It is
+written in MoonBit, with these entry points: <code>discover</code>, <code>Knowledge</code>, <code>Graph.build</code>,
+<code>validate</code>, <code>Rule</code>, <code>RuleSet</code>, <code>Profile</code>, <code>Report</code>,
+<code>RulePack</code>, <code>RulePlan.merge</code> and <code>PackTest.compare</code>. This design keeps its names
+wherever the Scala idiom allows, so that a reader of one implementation can read the other.</p>
+<p>Project constraints: this is a Kyo module, so public APIs use <code>Maybe</code>, <code>Result</code> and
+<code>Chunk</code>. Machinery goes in an <code>internal</code> package with <code>private[okf]</code> visibility.
+Validated identifiers are opaque types with safe constructors. Loops are tail-recursive, except where the measured
+exception in AGENTS.md applies.</p>
+
+<h2 id="goals">Goals and non-goals</h2>
+<p><strong>Goals:</strong></p>
+<ul>
+<li>Rule names, finding subjects, pass and fail rules, and the pack format match mission-control's, so that results
+can be compared name for name.</li>
+<li>Every operation is pure except the one clock read.</li>
+<li>The engine runs on JVM, JS and Native.</li>
+</ul>
+<p><strong>Non-goals</strong> (also listed in the proposal):</p>
+<ul>
+<li>Registers, record IDs, transitions and templates.</li>
+<li>Typed reference fields.</li>
+<li>Trust and computation rules.</li>
+<li>The OKF v0.2 conformance rule set. This library reads with v0.3 rules.</li>
+<li>Filesystem loading.</li>
+<li>Search providers and the text-scan and facet queries.</li>
+<li>Porting <code>kb check</code>.</li>
+</ul>
+
+<h2 id="decisions">Decisions</h2>
+<p>The worked example is the running example of <code>okf-traversal</code>: bundles <code>acme</code> (at
+<code>kb/acme</code>) and <code>shared</code> (at <code>kb/shared</code>). Figure 1 follows it from in-memory files to
+a report.</p>
+
+<svg viewBox="0 0 820 170" role="img" aria-labelledby="flow-title">
+<title id="flow-title">From files to report: Bundle.parse per bundle, Knowledge places the bundles, Graph.build once, rule plan merge, rules run over a shared context, findings sorted into a Report</title>
+<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+<rect class="box" x="10" y="20" width="120" height="54" rx="6"/><text x="70" y="43" text-anchor="middle">Bundle.parse</text><text x="70" y="62" text-anchor="middle">per bundle</text>
+<rect class="box" x="160" y="20" width="120" height="54" rx="6"/><text x="220" y="43" text-anchor="middle">Knowledge</text><text x="220" y="62" text-anchor="middle">labels, roots, strays</text>
+<rect class="box" x="310" y="20" width="120" height="54" rx="6"/><text x="370" y="43" text-anchor="middle">Graph.build</text><text x="370" y="62" text-anchor="middle">edges, backlinks</text>
+<rect class="box" x="310" y="100" width="120" height="54" rx="6"/><text x="370" y="123" text-anchor="middle">RulePlan.merge</text><text x="370" y="142" text-anchor="middle">sets, packs, layers</text>
+<rect class="box" x="470" y="60" width="150" height="54" rx="6"/><text x="545" y="83" text-anchor="middle">ValidationContext</text><text x="545" y="102" text-anchor="middle">+ now (Clock, once)</text>
+<rect class="box" x="660" y="60" width="140" height="54" rx="6"/><text x="730" y="83" text-anchor="middle">Report</text><text x="730" y="102" text-anchor="middle">sorted findings</text>
+<path class="arrow" d="M130,47 L158,47"/><path class="arrow" d="M280,47 L308,47"/><path class="arrow" d="M430,47 L468,80"/><path class="arrow" d="M430,127 L468,95"/><path class="arrow" d="M620,87 L658,87"/>
+</svg>
+<p><strong>Figure 1:</strong> One validation run.</p>
+
+<h3 id="trv-1">TRV-1. Knowledge places bundles in one store</h3>
+<p>A cross-bundle link such as <code>../shared/glossary.md</code> means something only when the bundles have positions
+relative to each other. mission-control has the same problem and solves it with store paths. This design does the
+same, without changing <code>Bundle</code>:</p>
+<pre><code class="language-scala">opaque type BundleLabel = String   // non-empty; BundleLabel.parse: Result[OkfError, BundleLabel]
+opaque type StorePath   = String   // normalized, '/'-separated, no '..' after normalization
+final case class DocKey(bundle: BundleLabel, path: String) derives CanEqual   // path is bundle-rooted: "/orders.md"
+
+final case class Placed(label: BundleLabel, root: StorePath, bundle: Bundle)
+final class Knowledge private (...):
+  def bundles: Chunk[Placed]
+  def bundle(label: BundleLabel): Maybe[Placed]
+  def bundleAt(path: StorePath): Maybe[Placed]
+  def document(key: DocKey): Maybe[Concept]
+  def concepts: Chunk[(Placed, Concept)]
+  def strays: Chunk[StorePath]
+object Knowledge:
+  def apply(bundles: Chunk[Placed], strays: Chunk[StorePath] = Chunk.empty): Result[OkfError, Knowledge]
+</code></pre>
+<p><code>Knowledge.apply</code> fails on a duplicate label, and on two roots where one is inside the other. A failure
+here is a caller error, not a finding. A bundle's invalid documents (<code>Bundle.invalid</code>, from
+<code>okf-0-3-support</code>) are part of the knowledge. The conformance rule <code>frontmatter-invalid</code> reports
+them, and every other rule sees the valid documents. One bad file therefore never hides the findings for the rest of
+the bundle.</p>
+
+<h3 id="trv-2">TRV-2. Links come from the AST, lines from spans</h3>
+<p>The parser has already resolved reference-style links and autolinks into <code>MdNode.Link</code>, and it never
+builds a link inside code. A walk over the AST therefore extracts exactly the links that the spec asks for, with no
+second parser. A line comes from the node's span. Spans are offsets into the whole file, so <code>Concept</code> needs
+a line index: <code>okf-0-3-support</code> keeps the raw YAML, and this change adds the start offset of each line of
+the source. <code>Concept.lineOf(offset): Int</code> is then a binary search. Frontmatter lines count, as the
+"Line includes frontmatter" scenario requires.</p>
+<p>Classification and resolution run in this order: strip the fragment and query, percent-decode, then use
+<code>OkfPath</code>'s rule (a leading <code>/</code> means the bundle root, otherwise the file's directory). A path
+that climbs above the bundle root does not become <code>Absent</code> at this level. It becomes a store path from the
+bundle root with <code>escapes = true</code>. <code>Knowledge.bundleAt</code> then finds which bundle, if any, holds
+it. For the example, <code>kb/acme/customers.md</code> plus <code>../shared/glossary.md</code> gives
+<code>kb/shared/glossary.md</code>, which is in <code>shared</code>.</p>
+
+<h3 id="trv-3">TRV-3. One immutable graph, built once per run</h3>
+<pre><code class="language-scala">enum EdgeKind derives CanEqual:
+  case BodyLink
+  case PathField(field: String)       // "resource", "sources.resource", "superseded_by"
+  case Relation(profile: String)
+enum Target derives CanEqual:
+  case Document(key: DocKey)
+  case Asset(path: StorePath)
+  case Missing(path: StorePath)       // broken
+  case External(uri: String)
+  case Anchor(fragment: String)
+final case class Edge(from: DocKey, kind: EdgeKind, line: Maybe[Int], target: Target, escapes: Boolean,
+                      resolution: Maybe[PathResolution])   // present for path-field edges
+</code></pre>
+<p>Body links follow TRV-2 and may cross bundles. Path fields use <code>okf-0-3-support</code>'s typed
+<code>OkfPath.resolve</code>. They give an edge only for <code>InBundle</code> or <code>RootFallback</code>
+results whose target is a concept of the same bundle (OKF §6.4, and mission-control's <code>graph.mbt</code>). An index,
+a log, an asset, another bundle or a missing path gives no path-field edge. The
+<code>path-field-v02-fallback</code> rule does not read the edges, because a fallback to an asset or an index has no
+edge. The rule and the graph use the same resolver, so the fallback is still decided in one place. <code>orphans</code> counts only backlinks whose <code>from</code> is a different document.</p>
+<p><code>Graph.build(knowledge, profiles)</code> makes every edge once. It indexes outbound and backlinks by
+<code>DocKey</code> in immutable maps, and exposes <code>outbound</code>, <code>backlinks</code>, <code>broken</code>,
+<code>brokenLinksTo</code>, <code>orphans(countIndexLinks)</code> and
+<code>related(start, depth, direction)</code>.</p>
+<ul>
+<li><code>related</code> is a breadth-first walk, written as a <code>@tailrec</code> <code>loop</code> over a frontier
+and a visited set, with the depth as the counter. It adds index and log documents but does not expand them.</li>
+<li><code>RelatedDepth</code> is an opaque type whose constructor rejects 0.</li>
+<li><code>Graph.supersession(key)</code> follows <code>superseded_by</code> edges with a visited set and returns
+<code>NotDeprecated | Current(key) | Cycle(keys) | Broken(path)</code>. Only a concept with
+<code>status: deprecated</code> has an actionable supersession (§5.4). For any other concept, the result is
+<code>NotDeprecated</code>, and the advisory <code>superseded-by-not-deprecated</code> rule reports it.</li>
+</ul>
+<p><code>validate</code> builds the graph once and every rule shares it. That is why it lives in the context
+(<a href="#val-1">VAL-1</a>) and is not rebuilt for each rule.</p>
+
+<h3 id="val-1">VAL-1. A rule is a pure function</h3>
+<pre><code class="language-scala">opaque type RuleName = String       // RuleName.parse: Result[OkfError, RuleName]; kebab case
+enum Severity derives CanEqual:  case Error, Warning, Info
+final case class Issue(subject: FindingSubject, line: Maybe[Int], message: String, hint: Maybe[String])
+final case class Rule(name: RuleName, severity: Severity, check: ValidationContext =&gt; Chunk[Issue])
+final case class RuleSet(name: String, rules: Chunk[Rule])
+final case class ValidationContext(knowledge: Knowledge, graph: Graph, now: kyo.Instant,
+                                   vocabulary: Vocabulary, options: OkfOptions)
+</code></pre>
+<p>Rules are plain functions. Kyo's effect type is not part of the signature, for the same reason that the langkit
+<code>Compiler</code> algebra is pure: every input that a rule needs is in the context, and an effectful signature would
+spread to every rule and buy nothing. The engine wraps each <code>check</code> in <code>Result.catching</code>, so a
+thrown exception becomes a <code>rule-failed</code> finding and the run continues.</p>
+<p><code>Finding</code> is an <code>Issue</code> with its effective severity and rule name added. A
+<code>given Ordering[Finding]</code> encodes the order from the spec, and <code>Report</code> sorts with it once.</p>
+<p><em>Alternative:</em> a rule as <code>Chunk[Issue] &lt; Abort[OkfError]</code>. That allows typed failure, but
+<code>rule-failed</code> already covers failure, and the plain function type is what a Java or Scala.js caller can
+write easily.</p>
+
+<h3 id="val-2">VAL-2. The clock is read once, at the edge</h3>
+<pre><code class="language-scala">object Okf:
+  def validateAt(now: kyo.Instant, knowledge: Knowledge, ruleSets: Chunk[RuleSet],
+                 config: ValidationConfig = ValidationConfig.empty,
+                 profiles: Chunk[Profile] = Chunk.empty): Report
+  def validate(knowledge: Knowledge, ruleSets: Chunk[RuleSet],
+               config: ValidationConfig = ValidationConfig.empty,
+               profiles: Chunk[Profile] = Chunk.empty): Report &lt; Sync =
+    Clock.now.map(validateAt(_, knowledge, ruleSets, config, profiles))
+</code></pre>
+<p>mission-control passes a clock provider into the core. In Kyo, the clock effect is the provider, and a test controls
+it with <code>Clock.withTimeControl</code>. A caller that already has an instant uses <code>validateAt</code>, which
+is pure. Built-in rule sets are values: <code>RuleSets.okfV03Conformance</code> and
+<code>RuleSets.advisory</code>.</p>
+
+<h3 id="val-3">VAL-3. Profiles are a trait with defaults, called defensively</h3>
+<pre><code class="language-scala">trait Profile:
+  def name: String
+  def vocabulary: Chunk[KeyDefinition]                     = Chunk.empty
+  def bundleKeys: Chunk[KeyDefinition]                     = Chunk.empty
+  def treatsAsAsset(path: String): Boolean                 = false
+  def relations(bundle: Placed, concept: Concept): Chunk[Link] = Chunk.empty
+  def ruleSets: Chunk[RuleSet]                             = Chunk.empty
+  def severities: Chunk[(String, Severity)]                = Chunk.empty   // names checked by the engine
+</code></pre>
+<p>This is the mission-control contract without registers, reference fields, templates or derived metadata. Each
+call is wrapped in <code>Result.catching</code>. The hooks run at different times:</p>
+<table>
+<thead><tr><th>Hook</th><th>When</th><th>How often</th><th>On failure</th></tr></thead>
+<tbody>
+<tr><td><code>vocabulary</code>, <code>bundleKeys</code>, <code>ruleSets</code>, <code>severities</code></td><td>start of <code>validate</code></td><td>once per profile</td><td>that hook's contribution is dropped</td></tr>
+<tr><td><code>treatsAsAsset(path)</code></td><td>bundle loading</td><td>once per path</td><td>that path is classified as if this profile were absent</td></tr>
+<tr><td><code>relations(bundle, concept)</code></td><td><code>Graph.build</code></td><td>once per concept</td><td>no relations from this profile for that concept</td></tr>
+</tbody>
+</table>
+<p>Every failure becomes one <code>ProfileFailure(profile, hook, message)</code>, recorded once per profile and hook,
+with no repeat for each path. A severity with a name that is not kebab case is a failure as well. The engine turns each
+failure into a <code>profile-invalid</code> finding with the profile as subject.</p>
+<p>A load-time failure has no report to go into, so it travels with the data. <code>Bundle.load(slug, files,
+assetPaths, profiles)</code> returns a <code>Bundle</code> whose <code>profileFailures</code> field holds the failures.
+<code>validate</code> then reads them from each placed bundle. The existing <code>Bundle.parse(slug, files,
+assetPaths)</code> overload stays as it is (no profiles, no failures), so compiled callers do not break. When two
+profiles define one vocabulary key differently, the engine reports <code>profile-conflict</code>. When the definitions
+are equal, the duplicate is ignored.</p>
+
+<h3 id="val-4">VAL-4. Where we differ from mission-control</h3>
+<table>
+<thead><tr><th>Point</th><th>mission-control</th><th>Here</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>Profile conflicts</td><td>returned by <code>profile_conflicts()</code></td><td>also a <code>profile-conflict</code> finding</td><td>A caller who only reads the report must not miss them.</td></tr>
+<tr><td>Rule exceptions</td><td>MoonBit rules cannot throw by accident</td><td><code>rule-failed</code> finding</td><td>Scala rules can throw. One bad rule must not hide the others.</td></tr>
+<tr><td>Clock</td><td><code>&amp;Clock</code> parameter</td><td>Kyo <code>Clock</code> effect, or <code>validateAt</code></td><td>Idiomatic in Kyo modules.</td></tr>
+<tr><td>Rule sets</td><td>v0.2 and v0.3 conformance, advisory with trust and computation rules</td><td>v0.3 conformance; advisory for the families we model</td><td>Scope (see non-goals). Missing rule names stay reserved, so they can be added later with mission-control's meaning.</td></tr>
+<tr><td>§8 index structure</td><td>not checked by conformance</td><td>not checked (same)</td><td>Parity is the goal. OKF §11.1 asks reserved files to agree with §8, so this is a known gap, documented and pinned by a fixture (a prose-only root index passes).</td></tr>
+</tbody>
+</table>
+<p>The table is repeated in the module README, so a user who knows mission-control knows where to look.</p>
+
+<h3 id="pack-1">PACK-1. Pack parsing through the generic YAML value</h3>
+<p>A pack is parsed in two steps, like frontmatter in <code>okf-0-3-support</code> (OKF-1). First the text is decoded
+to <code>Structure.Value</code>. Then a hand-written reader checks the strict format: unknown keys are errors, there
+is exactly one check per rule, names are kebab case and unique, and severities are known. This is a strict
+<em>producer</em> format. The OKF rule that unknown keys must be accepted applies to bundles, not to packs.</p>
+<p>The errors must give line numbers, for any YAML form, including flow mappings over several lines. The marks of the
+pinned <code>kyo-schema-yaml</code> (1.0.0-RC7) cannot give them. Three kinds of node have a wrong position, in
+<code>Yaml.parse</code> and in <code>Yaml.cst</code>: every node inside a flow collection, the first key of a compact
+list item (<code>- name: x</code>), and a block scalar. The strict reader therefore takes only the tree from Kyo. An
+internal locator (<code>LocatedYaml</code>) walks the source once, in document order, and finds each node of that tree
+again. For a duplicate rule name, the line is that of the second <code>name</code> key. Errors are
+<code>PackError(line, problem: PackProblem)</code>, an enum with one case per format rule.</p>
+<p><code>RulePack.parse(origin, text): Result[PackError, RulePack]</code> is the strict entry point.
+<code>PackLoad.read(origin, text): PackLoad</code> never fails: an invalid pack becomes a profile whose only rule
+reports <code>rule-pack-invalid</code> with a <code>PackSubject(origin)</code>. That is how "keep other packs when one
+is invalid" is met.</p>
+<p>Each of the five checks compiles to an ordinary <code>Rule</code>. The <code>links</code> check reads
+<code>ctx.graph.outbound</code>, and the <code>section</code> check walks the body headings. A pack therefore runs
+through exactly the same engine path as code.</p>
+
+<h3 id="pack-2">PACK-2. Layers give a plan per bundle</h3>
+<pre><code class="language-scala">final case class PolicyLayer(sources: Chunk[RuleSource], severities: Chunk[(RuleName, Severity)],
+                             disabled: Chunk[RuleName], overridable: Chunk[RuleName])
+enum RuleLayer:   // kyo has a type Layer
+  case ForBundle(label: BundleLabel, sources: Chunk[RuleSource], severities: ..., disabled: ...)
+  case CommandLine(sources: Chunk[RuleSource], severities: ..., disabled: ...)
+object RulePlan:
+  def merge(base: Chunk[RuleSet], policy: PolicyLayer, layers: Chunk[RuleLayer]): RulePlan
+</code></pre>
+<p>A bundle layer applies only to that bundle. The merge gives one effective plan for each bundle label, plus a
+default plan for subjects outside every bundle. For each rule, a plan records the effective severity, the layer that
+set it (<code>severityLayer</code>), the layer that defined it (<code>definedIn</code>), the rule it replaces, and the
+layer that disabled it. A rule name that a later layer defines again, without <code>replaces</code>, is refused with
+<code>rule-override-refused</code>, and the first definition stays, as in mission-control's
+<code>Merge::add</code>.</p>
+<p>A rule's scope is decided <em>before</em> it runs. Filtering findings afterwards would be wrong for checks over
+several documents. For example, <code>unique: title</code> on the <code>design</code> layer would count a decision in
+<code>ops</code> as a duplicate, and mission-control's own two-bundle test expects no finding there. So:</p>
+<ul>
+<li>A rule that a bundle layer adds is compiled with an extra selector conjunct, <code>bundle = &lt;label&gt;</code>.
+It selects, counts and compares only that bundle's documents. The graph it reads stays whole, so a
+<code>links</code> check can still count targets in other bundles.</li>
+<li>A rule from the policy root or the command line runs over all documents once.</li>
+<li>Severity overrides and disabling from a bundle layer are applied to findings whose subject is in that bundle.
+That is correct, because they change how a finding is reported, not what the rule computes.</li>
+<li>Vocabulary follows the same scope. Keys from a pack on a bundle layer are known only for that bundle's documents
+when <code>frontmatter-unknown-key</code> runs. Profile relations are not scoped, because packs do not add relations,
+and code profiles apply to the whole run.</li>
+</ul>
+<p><code>replaces</code> is not limited to overridable rules, as in mission-control. A bundle layer can therefore put a
+weaker rule in the place of a rule of the policy root. The plan shows it (<code>replacedBy</code>), and no finding
+reports it.</p>
+<p>The order is the fixed layer order, and inside a layer it is source order. The merge is a fold over that sequence,
+so two merges of the same input are equal.</p>
+
+<h3 id="pack-3">PACK-3. No I/O, including pack tests</h3>
+<p>A pack's test case names a fixture directory relative to the pack. The library resolves that path
+(<code>PackTest.fixturePath(origin)</code>) and leaves reading the files to the caller. The caller builds the bundle with
+<code>Bundle.parse</code>, validates it, and calls <code>PackTest.compare(pack, findings)</code>, which returns
+<code>TestOutcome(missing, unexpected)</code>. Only the findings of the pack's own rules are compared. This keeps the
+library usable in a browser and matches mission-control.</p>
+
+<h3 id="x-1">X-1. Cross-checks against vendored upstream bundles</h3>
+<p>The four OKF v0.3 sample bundles of open-knowledge-format at <code>527e81af</code> (about 80 files, without
+<code>viz.html</code>) are vendored byte-identical under <code>morphir/knowledge/okf/test/fixtures/okf-samples/</code>,
+with a README that records their provenance, like <code>langkit/markdown/scalatags/test/specs</code>. mission-control
+uses the same commit. Tests read the files through <code>kyo.Path</code> from a directory that the build passes in an
+environment variable. The wiring copies the markdown harness (<code>testing.mill</code>, and
+<code>scalatags/package.mill.yaml</code>):</p>
+<ul>
+<li>On the JVM and Native, the directory goes in <code>forkEnv</code>.</li>
+<li>On Scala.js, the JS test module mixes in <code>MorphirJSNodeModule</code>, because <code>kyo.Path</code> imports
+<code>node:fs</code> and cannot link under Mill's default <code>NoModule</code>. The directory goes in through
+<code>jsEnvConfig</code>, because Node does not inherit <code>forkEnv</code>.</li>
+</ul>
+<p>The conformance rule set must report no error on these bundles. The advisory findings are recorded in a snapshot
+test at a fixed instant (<code>validateAt(2026-10-23T00:00:00Z)</code>, the instant of mission-control's own
+goldens), so that <code>stale-after-passed</code> cannot change with the date the test runs.</p>
+<p><strong>Pack parity.</strong> mission-control ships no standalone pack files. Its pack behavior is pinned by 34
+MoonBit tests in <code>pkgs/okf/packs/</code> (<code>packs_test</code>, <code>checks_test</code>,
+<code>layers_test</code>, <code>invalid_test</code>). They are ported to Scala as a parity suite, with each case
+citing its source test. These cases cover the details that a format check alone would miss: one finding for each
+value in <code>one-of</code>, an expected line that is absent (it matches any line), one-to-one matching of repeated
+findings, duplicate rule names across layers, and bundle-scoped uniqueness.</p>
+<p>mission-control's golden <code>check.json</code> was produced by the morphir CLI over the finos/morphir knowledge
+base, with v0.2 rule meanings. Its rule names differ from the v0.3 set, so it is not used as an oracle.</p>
+
+<h2 id="risks">Risks and trade-offs</h2>
+<table>
+<thead><tr><th>Risk</th><th>Mitigation</th></tr></thead>
+<tbody>
+<tr><td>Scope: about 40 public types in one PR.</td><td>Tasks land in three reviewable slices (traversal, validation, packs). Each slice is green on its own and can be its own PR on one branch.</td></tr>
+<tr><td>Drift from mission-control as it evolves.</td><td>The pin is v0.3.0. VAL-4 lists the deliberate differences. A follow-up compares rule names when mission-control releases.</td></tr>
+<tr><td>The locator disagrees with the tree that Kyo gives, for example for a block key with a colon in it, which RC7 misreads.</td><td>Tests pin lines for block, single-line flow and multiline flow keys, and for a duplicate rule name. A mismatch fails the build at a Kyo upgrade.</td></tr>
+<tr><td>Bundle-scoped rules and whole-run rules disagree about vocabulary.</td><td>Vocabulary scope follows the rule scope (PACK-2). The "Bundle vocabulary" scenario pins it.</td></tr>
+<tr><td>Graph memory on a large knowledge base.</td><td>The graph is built once per run, and the edges are shared. The <code>kb/</code> tree (about 230 documents) is the size target, measured by a test over the vendored sample bundles and a generated 2,000-concept bundle.</td></tr>
+<tr><td>Two OKF checkers in the repository until <code>kb check</code> moves over.</td><td>A beads follow-up tracks the port. The rule names already match, so the port maps one name to one name.</td></tr>
+</tbody>
+</table>
+
+<h2 id="migration">Migration plan</h2>
+<p>The change is additive. It changes no data, and the API that <code>okf-0-3-support</code> leaves stays intact,
+with two additions:</p>
+<ul>
+<li>a new <code>Bundle.load</code>, with <code>Bundle.parse</code> unchanged;</li>
+<li>a defaulted <code>profileFailures</code> field on <code>Bundle</code>.</li>
+</ul>
+<p>The new field keeps source compatibility, but not binary compatibility, for the case class. It must therefore ship
+in the same milestone as <code>okf-0-3-support</code>'s source-incompatible <code>Bundle</code> change, or behind its
+own CHANGELOG entry. Roll back by reverting.</p>
+
+<h2 id="open-questions">Open questions</h2>
+<ul>
+<li>Will the <code>kb check</code> port need a filesystem loader in the library, or will the skill keep its own
+loading? This is decided in the follow-up change and does not affect this design.</li>
+</ul>
+
+</main>
+</body>
+</html>

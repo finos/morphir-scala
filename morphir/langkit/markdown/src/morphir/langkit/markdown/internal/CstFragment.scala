@@ -13,10 +13,11 @@ import morphir.langkit.markdown.MdNode
  * into leaves by slicing the source. That keeps the parser's CST duty to one `record` call per site and keeps all
  * leaf-splitting in this package, where later slices refine it.
  *
- * Containers nest: a [[BlockQuote]] or [[ListItem]] carries the fragments its own run recorded, plus the `markers` its
- * cursor spent taking prefixes off each line. A child's span covers marker bytes the child does not own — `> foo` over
- * `> bar` is one paragraph spanning the middle `> ` — so [[CstParser]] punches the recorded marker spans out of gaps
- * and leaf interiors as [[MdCstNode.Token]] leaves, and the tiling invariant carries the container problem.
+ * Containers nest: a [[BlockQuote]], [[ListItem]] or [[FootnoteDefinition]] carries the fragments its own run recorded,
+ * plus the `markers` its cursor spent taking prefixes off each line. A child's span covers marker bytes the child does
+ * not own — `> foo` over `> bar` is one paragraph spanning the middle `> ` — so [[CstParser]] punches the recorded
+ * marker spans out of gaps and leaf interiors as [[MdCstNode.Token]] leaves, and the tiling invariant carries the
+ * container problem.
  */
 /**
  * One marker a container's cursor spent: its bytes, and the columns its final tab reached past what the container
@@ -73,6 +74,11 @@ private[markdown] enum CstFragment:
    * the same deferred way `Paragraph`'s `inlines` is, and for the same reason — see [[TaskMarkerSlot]].
    */
   case ListItem(span: Span, markers: Chunk[Marker], children: Chunk[CstFragment], task: TaskMarkerSlot)
+
+  /**
+   * A footnote definition: `markers` cover `[^label]:` with the whitespace after it, and each later line's indentation.
+   */
+  case FootnoteDefinition(label: String, span: Span, markers: Chunk[Marker], children: Chunk[CstFragment])
 
   /**
    * A pipe table: the header row, the delimiter line under it, and the body rows.

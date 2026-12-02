@@ -38,23 +38,24 @@ sealed trait MdNode derives CanEqual:
    * narrower category types, and a field may implement a trait member only at the exact same type.
    */
   def childNodes: Chunk[MdNode] = this match
-    case MdNode.Root(children, frontmatter, _) => frontmatter.toChunk ++ children
-    case MdNode.Paragraph(children, _)         => children
-    case MdNode.Heading(_, children, _)        => children
-    case MdNode.Blockquote(children, _)        => children
-    case MdNode.List(_, _, _, children, _)     => children
-    case MdNode.ListItem(children, _, _)       => children
-    case MdNode.Link(_, _, children, _)        => children
-    case MdNode.Emphasis(children, _)          => children
-    case MdNode.Strong(children, _)            => children
-    case MdNode.Delete(children, _)            => children
+    case MdNode.Root(children, frontmatter, _)     => frontmatter.toChunk ++ children
+    case MdNode.Paragraph(children, _)             => children
+    case MdNode.Heading(_, children, _)            => children
+    case MdNode.Blockquote(children, _)            => children
+    case MdNode.List(_, _, _, children, _)         => children
+    case MdNode.ListItem(children, _, _)           => children
+    case MdNode.FootnoteDefinition(_, children, _) => children
+    case MdNode.Link(_, _, children, _)            => children
+    case MdNode.Emphasis(children, _)              => children
+    case MdNode.Strong(children, _)                => children
+    case MdNode.Delete(children, _)                => children
     // The header is a field rather than the first child, so a generic walk has to put it back in front of the body
     // rows: `childNodes` is document order, and the header row is written first.
     case MdNode.Table(_, header, rows, _) => Chunk(header) ++ rows
     case MdNode.TableRow(children, _)     => children
     case MdNode.TableCell(children, _)    => children
     case _: (MdNode.Code | MdNode.Html | MdNode.ThematicBreak | MdNode.Text | MdNode.InlineCode |
-          MdNode.Image | MdNode.InlineHtml | MdNode.Break | MdNode.FrontMatter.Yaml) =>
+          MdNode.Image | MdNode.InlineHtml | MdNode.Break | MdNode.FootnoteReference | MdNode.FrontMatter.Yaml) =>
       Chunk.empty
 
   /** The literal's text — code content, raw HTML, plain text; Absent for parents and markers. */
@@ -107,6 +108,12 @@ sealed trait MdNode derives CanEqual:
         checked,
         meta.copy(span = Absent)
       )
+    case MdNode.FootnoteDefinition(label, children, meta) =>
+      MdNode.FootnoteDefinition(
+        label,
+        children.map(_.unpositioned.asInstanceOf[MdNode.FlowContent]),
+        meta.copy(span = Absent)
+      )
     case MdNode.ThematicBreak(meta)              => MdNode.ThematicBreak(meta.copy(span = Absent))
     case MdNode.Text(value, meta)                => MdNode.Text(value, meta.copy(span = Absent))
     case MdNode.InlineCode(value, meta)          => MdNode.InlineCode(value, meta.copy(span = Absent))
@@ -126,6 +133,8 @@ sealed trait MdNode derives CanEqual:
     case MdNode.Break(meta)             => MdNode.Break(meta.copy(span = Absent))
     case MdNode.Delete(children, meta)  =>
       MdNode.Delete(children.map(_.unpositioned.asInstanceOf[MdNode.PhrasingContent]), meta.copy(span = Absent))
+    case MdNode.FootnoteReference(label, identifier, meta) =>
+      MdNode.FootnoteReference(label, identifier, meta.copy(span = Absent))
     case MdNode.FrontMatter.Yaml(value, meta)    => MdNode.FrontMatter.Yaml(value, meta.copy(span = Absent))
     case MdNode.Table(align, header, rows, meta) =>
       MdNode.Table(
@@ -142,10 +151,12 @@ sealed trait MdNode derives CanEqual:
 object MdNode:
 
   /** What a block position may hold — mdast's flow content. */
-  type FlowContent = Paragraph | Heading | Code | Html | Blockquote | List | ThematicBreak | Table
+  type FlowContent =
+    Paragraph | Heading | Code | Html | Blockquote | List | ThematicBreak | Table | FootnoteDefinition
 
   /** What a prose position may hold — mdast's phrasing content. */
-  type PhrasingContent = Text | InlineCode | Link | Image | Emphasis | Strong | InlineHtml | Break | Delete
+  type PhrasingContent =
+    Text | InlineCode | Link | Image | Emphasis | Strong | InlineHtml | Break | Delete | FootnoteReference
 
   /**
    * Front matter: metadata block a profile recognizes at document start. Cases nest here; Toml/Json are later members.
@@ -219,6 +230,17 @@ object MdNode:
   /** One cell. Its content is phrasing content: GFM forbids a block-level element inside a table. */
   final case class TableCell(children: Chunk[PhrasingContent], meta: MdMeta = MdMeta.empty) extends MdNode
 
+  /**
+   * A footnote definition, `[^label]: …`, where the author wrote it. `label` is the author's own spelling.
+   *
+   * mdast's `footnoteDefinition`. It stays in place rather than moving to a field on [[Root]] the way [[FrontMatter]]
+   * does: a definition is legal anywhere a block is, so a field would lose its position, and the writer could not put
+   * it back. Where a target shows it — an HTML writer gathers the referenced ones into a section after the body — is
+   * the fold's business, not the tree's.
+   */
+  final case class FootnoteDefinition(label: String, children: Chunk[FlowContent], meta: MdMeta = MdMeta.empty)
+      extends MdNode
+
   // phrasing
   final case class Text(value: String, meta: MdMeta = MdMeta.empty)       extends MdNode
   final case class InlineCode(value: String, meta: MdMeta = MdMeta.empty) extends MdNode
@@ -239,6 +261,18 @@ object MdNode:
   /** GFM strikethrough. mdast's name for it is `delete`, and this AST follows mdast. */
   final case class Delete(children: Chunk[PhrasingContent], meta: MdMeta = MdMeta.empty) extends MdNode
 
+  /**
+   * A footnote reference, `[^label]`, that a definition answers.
+   *
+   * mdast's `footnoteReference`, and like it this keeps two spellings apart. `label` is what the reference itself says,
+   * which the Markdown writer writes back. `identifier` is how the matching [[FootnoteDefinition]] spells its own
+   * label, which is what a renderer builds links from: labels match case-insensitively, so `[^Note]` may answer to
+   * `[^note]:`, and the two ends of a link have to agree on one of them.
+   *
+   * A parse never yields one without a definition to answer it — `[^nope]` with no `[^nope]:` is text.
+   */
+  final case class FootnoteReference(label: String, identifier: String, meta: MdMeta = MdMeta.empty) extends MdNode
+
   extension (list: List)
     /** The renderer's positive: a tight list drops the `p` from its items. Derived, never stored. */
     def tight: Boolean = !list.spread
@@ -254,26 +288,28 @@ object MdNode:
     def withMeta[A](key: MetaKey[A], value: A): N =
       val updated        = node.meta.updated(key, value)
       val result: MdNode = node match
-        case n: Root             => n.copy(meta = updated)
-        case n: Paragraph        => n.copy(meta = updated)
-        case n: Heading          => n.copy(meta = updated)
-        case n: Code             => n.copy(meta = updated)
-        case n: Html             => n.copy(meta = updated)
-        case n: Blockquote       => n.copy(meta = updated)
-        case n: List             => n.copy(meta = updated)
-        case n: ListItem         => n.copy(meta = updated)
-        case n: ThematicBreak    => n.copy(meta = updated)
-        case n: Table            => n.copy(meta = updated)
-        case n: TableRow         => n.copy(meta = updated)
-        case n: TableCell        => n.copy(meta = updated)
-        case n: Text             => n.copy(meta = updated)
-        case n: InlineCode       => n.copy(meta = updated)
-        case n: Link             => n.copy(meta = updated)
-        case n: Image            => n.copy(meta = updated)
-        case n: Emphasis         => n.copy(meta = updated)
-        case n: Strong           => n.copy(meta = updated)
-        case n: InlineHtml       => n.copy(meta = updated)
-        case n: Break            => n.copy(meta = updated)
-        case n: Delete           => n.copy(meta = updated)
-        case n: FrontMatter.Yaml => n.copy(meta = updated)
+        case n: Root               => n.copy(meta = updated)
+        case n: Paragraph          => n.copy(meta = updated)
+        case n: Heading            => n.copy(meta = updated)
+        case n: Code               => n.copy(meta = updated)
+        case n: Html               => n.copy(meta = updated)
+        case n: Blockquote         => n.copy(meta = updated)
+        case n: List               => n.copy(meta = updated)
+        case n: ListItem           => n.copy(meta = updated)
+        case n: ThematicBreak      => n.copy(meta = updated)
+        case n: Table              => n.copy(meta = updated)
+        case n: FootnoteDefinition => n.copy(meta = updated)
+        case n: TableRow           => n.copy(meta = updated)
+        case n: TableCell          => n.copy(meta = updated)
+        case n: Text               => n.copy(meta = updated)
+        case n: InlineCode         => n.copy(meta = updated)
+        case n: Link               => n.copy(meta = updated)
+        case n: Image              => n.copy(meta = updated)
+        case n: Emphasis           => n.copy(meta = updated)
+        case n: Strong             => n.copy(meta = updated)
+        case n: InlineHtml         => n.copy(meta = updated)
+        case n: Break              => n.copy(meta = updated)
+        case n: Delete             => n.copy(meta = updated)
+        case n: FootnoteReference  => n.copy(meta = updated)
+        case n: FrontMatter.Yaml   => n.copy(meta = updated)
       result.asInstanceOf[N]

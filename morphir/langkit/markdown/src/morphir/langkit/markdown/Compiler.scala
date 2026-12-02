@@ -35,7 +35,8 @@ trait Compiler[Out]:
    * `children` is empty.
    *
    * @param children
-   *   the compiled top-level blocks, in source order
+   *   the compiled top-level blocks, in source order, and behind them the [[footnotes]] section when the document
+   *   refers to any. A footnote definition is not among the blocks: it renders in that section and nowhere else.
    */
   def root(children: Chunk[Out]): Out
 
@@ -188,6 +189,57 @@ trait Compiler[Out]:
    * text still has to honour this one, because it is a request rather than an artefact of how the source was wrapped.
    */
   def break: Out
+
+  /**
+   * Compile a reference to a footnote.
+   *
+   * The numbers arrive worked out, because they depend on the whole document: `number` is the footnote's place in order
+   * of first use, and `occurrence` counts the references to that one footnote, so the third `[^a]` has the number of
+   * the first and an occurrence of 3. A target that links the two ends derives both names from `identifier`, and tells
+   * repeated references apart by `occurrence`.
+   *
+   * @param identifier
+   *   the label as the definition spells it, which is the same for every reference to it however they spell it. It is
+   *   raw source text and may hold anything but whitespace and `]`: encode it before it becomes part of a URL or an id
+   * @param number
+   *   counted from 1
+   * @param occurrence
+   *   counted from 1
+   */
+  def footnoteReference(identifier: String, number: Int, occurrence: Int): Out
+
+  /**
+   * Compile one referenced footnote from its compiled content. Called before [[footnotes]].
+   *
+   * A footnote links back to each of its references, and cmark-gfm puts those links at the end of the closing paragraph
+   * when the footnote ends in one. `lastParagraph` is that paragraph's inline content, compiled but not yet made a
+   * paragraph, so that a target can add to it; [[kyo.Absent]] means the footnote ends in another kind of block, or
+   * holds nothing.
+   *
+   * @param identifier
+   *   as in [[footnoteReference]]
+   * @param number
+   *   as in [[footnoteReference]]
+   * @param references
+   *   how many references the document makes to this footnote, at least one
+   * @param blocks
+   *   the compiled blocks, in source order, without the one in `lastParagraph`
+   */
+  def footnoteItem(
+      identifier: String,
+      number: Int,
+      references: Int,
+      blocks: Chunk[Out],
+      lastParagraph: Maybe[Chunk[Out]]
+  ): Out
+
+  /**
+   * Combine the results of [[footnoteItem]] into the document's footnotes, in number order.
+   *
+   * Called once, and only for a document that refers to a footnote, so `items` is never empty. The result is the last
+   * child [[root]] receives.
+   */
+  def footnotes(items: Chunk[Out]): Out
 
   /**
    * The newline CommonMark writes between block-level siblings inside a list item.

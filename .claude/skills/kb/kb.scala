@@ -63,6 +63,8 @@ case class CheckOpts(
     @HelpMessage("Include info-level findings") verbose: Boolean = false,
     @HelpMessage("Exit non-zero when warnings are present, not just errors") strict: Boolean = false,
     @HelpMessage("Report dangling links as warnings — OKF's stance that they mark not-yet-written knowledge") allowDangling: Boolean = false,
+    @HelpMessage("Check staleness at this instant: RFC 3339 with an offset, e.g. 2026-12-01T15:00:00Z. Wins over --date") now: Option[String] = None,
+    @HelpMessage("Check staleness at the start of this day in UTC (YYYY-MM-DD)") date: Option[String] = None,
     @HelpMessage("Write the report here instead of stdout (convention: under .dev/)") out: Option[String] = None
 )
 
@@ -114,7 +116,7 @@ case class NewBundleOpts(
     @HelpMessage("Grouping directory under bundles/, e.g. morphir") group: Option[String] = None,
     @HelpMessage("Bundle title") title: String,
     @HelpMessage("One-sentence bundle description") description: String,
-    @HelpMessage("OKF version to declare") okfVersion: String = "0.2",
+    @HelpMessage("OKF version to declare") okfVersion: String = KbScaffold.OkfVersion,
     @HelpMessage("Override today's date (YYYY-MM-DD)") date: Option[String] = None
 )
 
@@ -292,6 +294,17 @@ object KbCli:
 
   def today(explicit: Option[String]): LocalDate =
     explicit.map(LocalDate.parse).getOrElse(LocalDate.now())
+
+  /** The instant `kb check` measures staleness at: `--now`, else the start of the `--date` day in UTC, else the clock.
+    * Callers read it once, so one run never judges two documents at two different times.
+    */
+  def now(now: Option[String], date: Option[String]): java.time.Instant < (Sync & Abort[Throwable]) =
+    Sync.defer(java.time.Instant.now()).map { clock =>
+      KbCheck.resolveNow(now, date, clock) match
+        case Right(at) => (at: java.time.Instant < (Sync & Abort[Throwable]))
+        // `fail` exits, so the Abort after it only gives this branch its type.
+        case Left(err) => fail(err).andThen(Abort.fail(RuntimeException(err)))
+    }
 
   def requireBundle(kb: Kb, label: String): Bundle < Abort[Throwable] =
     kb.bundle(label) match
@@ -631,12 +644,15 @@ object KbApp extends CommandsEntryPoint:
   object CheckCmd extends KyoCommand[CheckOpts]:
     override def name = "check"
     run { (o: CheckOpts) =>
-      for
+      val program: Unit < (Async & Abort[Throwable]) = for
+        now <- KbCli.now(o.now, o.date)
         root <- KbCli.resolveKb(o.common.kb)
         kb <- KbStore.load(root)
         refsCandidate = o.refs.map(KbCli.at).getOrElse(Path((root.parts.dropRight(1) :+ ".refs")*))
-        refsPresent <- if o.noProvenance then (false: Boolean < (Sync & Abort[Throwable])) else refsCandidate.exists
-        core <- KbCheck.run(kb, Option.when(refsPresent)(refsCandidate), LocalDate.now(), o.allowDangling)
+        refsPresent <-
+          if o.noProvenance then (false: Boolean < (Sync & Abort[Throwable]))
+          else Path.runReadOnly(refsCandidate.exists)
+        core <- KbCheck.run(kb, Option.when(refsPresent)(refsCandidate), now, o.allowDangling)
         sync <- KbCli.allSyncFindings(kb, refsCandidate, refsPresent)
         findings = (core ++ sync).sortBy(f => (f.severity.ordinal, f.path, f.line.getOrElse(0)))
         text = if o.common.json then KbCheck.renderJson(findings) else KbCheck.renderText(findings, o.verbose)
@@ -647,6 +663,7 @@ object KbApp extends CommandsEntryPoint:
           if errs > 0 || (o.strict && warns > 0) then Sync.defer(java.lang.System.exit(1))
           else ((): Unit < (Sync & Abort[Throwable]))
       yield ()
+      program
     }
 
   object NewBundleCmd extends KyoCommand[NewBundleOpts]:

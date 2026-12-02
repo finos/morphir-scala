@@ -18,3 +18,6 @@ morphir-ir.json binary
 # mission-control-tools compares the managed OpenSpec files byte for byte with its lock, so a CRLF checkout on
 # Windows would fail `openspec:check`.
 openspec/schemas/html-design/** text eol=lf
+
+# Vendored OKF bundles: byte-identical to what upstream publishes, also in a Windows checkout.
+morphir/knowledge/okf/test/fixtures/okf-samples/** -text linguist-vendored

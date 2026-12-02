@@ -8,6 +8,7 @@ what conformance means.
 | `commonmark-0.31.2-spec.json` | <https://spec.commonmark.org/0.31.2/spec.json> — 652 examples, read directly by the harness |
 | `commonmark-0.31.2-spec.txt` | <https://spec.commonmark.org/0.31.2/spec.txt> — the converter's oracle |
 | `gfm-0.29-spec.txt` | <https://raw.githubusercontent.com/github/cmark-gfm/master/test/spec.txt> — 672 examples |
+| `cmark-gfm-extensions.txt` | <https://github.com/github/cmark-gfm/blob/63dd7b72e0b785a967cb2f760e22e4e5e45bcd4b/test/extensions.txt> — its 3 footnote examples are measured |
 
 `conformance-baselines.json` is ours, not upstream's: it records what we claim per profile.
 
@@ -16,9 +17,15 @@ GitHub publishes no JSON form of its specification, so `gfm-0.29-spec.json` is *
 uses it: run over `commonmark-0.31.2-spec.txt`, the converter must reproduce `commonmark-0.31.2-spec.json` entry
 for entry, or the task fails.
 
+No specification defines footnotes, so cmark-gfm, GitHub's implementation, is the reference, and its own extension
+tests are the suite. `cmark-gfm-footnotes.json` is derived from the three sections of `cmark-gfm-extensions.txt` that
+are about footnotes, by the same task and converter, and is not committed either. The fences in that file name no
+extension, so the task tags each entry `footnotes` itself. The rest of the file is vendored with it, because a byte-identical
+copy is one a reviewer can check, and is not measured: the GFM suite covers those extensions.
+
 Derived entries carry one field the CommonMark set does not: `extension`, holding the name the specification's
 example fence gives (`table`, `autolink`, `strikethrough`, `tagfilter`, or `disabled` for an example the reference
-implementation skips). It pairs with `MdExtension#specTag`.
+implementation skips), or `footnotes` for the suite above. It pairs with `MdExtension#specTag`.
 
 Two things about the GFM suite are worth knowing before reading its score:
 

@@ -2,10 +2,11 @@ package morphir.langkit.markdown.trees
 
 import kyo.*
 import kyo.test.*
-import morphir.langkit.markdown.{MdNode, MdProfile}
+import morphir.langkit.markdown.{MdExtension, MdNode, MdProfile}
 import morphir.langkit.markdown.MdCstNode
 import morphir.langkit.markdown.internal.{CstParser, Parser}
 import morphir.langkit.trees.{NodeTypeName, QueryableTree}
+import morphir.langkit.trees.query.{Matcher, Query, QueryParser}
 import morphir.langkit.trees.unist.UnistProjection
 
 /**
@@ -113,5 +114,33 @@ class MarkdownTreesTests extends Test[Any]:
         NodeTypeName.unwrap(QueryableTree[MdCstNode].nodeType(node))
           +: QueryableTree[MdCstNode].children(node).flatMap(walk)
       assert(walk(CstParser.parse(withFrontmatter)(using yamlProfile)).contains("frontmatter"))
+    }
+  }
+
+  "footnotes" - {
+
+    val footnotes = MdProfile.commonmark.withExtension(MdExtension.Footnotes)
+    val noted     = "a[^q3] *b[^Note]* [^nope]\n\n[^q3]: x\n\n[^note]: y [^q3]\n"
+
+    def query(source: String): Query = QueryParser.parse(source) match
+      case parsley.Success(parsed)  => parsed
+      case parsley.Failure(message) => throw new IllegalStateException(s"bad query: $message")
+
+    "a query by kind returns each AST reference and definition with its label" in {
+      val root       = Parser.parse(noted)(using footnotes).getOrThrow
+      val references = Matcher.matches[MdNode](query("(footnoteReference)"), root).map(_.root).toList
+      assert(references.collect { case MdNode.FootnoteReference(label, identifier, _) => (label, identifier) } ==
+        List(("q3", "q3"), ("Note", "note"), ("q3", "q3")))
+      assert(references.size == 3)
+      val definitions = Matcher.matches[MdNode](query("(footnoteDefinition)"), root).map(_.root).toList
+      assert(definitions.collect { case MdNode.FootnoteDefinition(label, _, _) => label } == List("q3", "note"))
+    }
+
+    "a query by kind returns each CST reference and definition with its label" in {
+      val document   = CstParser.parse(noted)(using footnotes)
+      val references = Matcher.matches[MdCstNode](query("(footnoteReference)"), document).map(_.root).toList
+      assert(references.collect { case MdCstNode.FootnoteReference(label, _, _) => label } == List("q3", "Note", "q3"))
+      val definitions = Matcher.matches[MdCstNode](query("(footnoteDefinition)"), document).map(_.root).toList
+      assert(definitions.collect { case MdCstNode.FootnoteDefinition(label, _, _) => label } == List("q3", "note"))
     }
   }

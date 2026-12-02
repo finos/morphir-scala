@@ -227,7 +227,7 @@ private[internal] object TableRows:
       cursor.readLine() match
         case Absent        => cursor.restore(checkpoint)
         case Present(line) =>
-          if classify(scanner, line).kind == LineKind.Text then
+          if classify(scanner, line, profile).kind == LineKind.Text then
             body += line
             scanner.chargeOutputNodes(NodeCount.one)
             rows()
