@@ -5,6 +5,8 @@ import kyo.*
 /**
  * A bundle with its label and its root directory in the store. A link from one bundle to another has a meaning only
  * because both bundles have a place in the same store.
+ *
+ * In mission-control, a `Bundle` has its label and its root itself.
  */
 final case class Placed(label: BundleLabel, root: StorePath, bundle: Bundle) derives CanEqual:
 

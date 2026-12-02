@@ -5,7 +5,7 @@ import morphir.knowledge.okf.internal.{Guard, LinkTargets, PathField}
 
 import scala.annotation.tailrec
 
-/** What an [[Edge]] comes from. */
+/** What an [[Edge]] comes from. mission-control calls it `LinkOrigin`. */
 enum EdgeKind derives CanEqual:
 
   /** A link in the body of a document (OKF v0.3 §6.1). */
@@ -18,7 +18,7 @@ enum EdgeKind derives CanEqual:
   case Relation(profile: String)
 
 /**
- * One directed edge of the [[Graph]].
+ * One directed edge of the [[Graph]]. mission-control has the same type.
  *
  * @param link
  *   the link as written. For a path field, it has the name of the field as text and the value as destination.

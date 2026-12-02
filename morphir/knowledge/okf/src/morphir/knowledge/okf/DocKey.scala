@@ -3,7 +3,7 @@ package morphir.knowledge.okf
 import kyo.*
 
 /**
- * The address of a document in a [[Knowledge]].
+ * The address of a document in a [[Knowledge]]. mission-control has the same type.
  *
  * @param path
  *   the path from the bundle root. It starts with `/`, as a bundle-rooted link does (OKF v0.3 §6). [[Concept.path]]

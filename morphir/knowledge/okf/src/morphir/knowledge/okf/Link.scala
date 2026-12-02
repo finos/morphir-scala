@@ -2,7 +2,7 @@ package morphir.knowledge.okf
 
 import kyo.*
 
-/** What a link destination is, from its text alone (OKF v0.3 §6). */
+/** What a link destination is, from its text alone (OKF v0.3 §6). mission-control has the same type. */
 enum LinkKind derives CanEqual:
 
   /** A URI with a scheme, such as `https:` or `mailto:`. */
@@ -28,7 +28,8 @@ object LinkKind:
 /**
  * A link from a document, before its destination is resolved.
  *
- * [[Concept.links]] gives the links of a body. A [[Profile]] makes the links that it adds to the [[Graph]].
+ * [[Concept.links]] gives the links of a body (OKF v0.3 §6.1). A [[Profile]] makes the links that it adds to the
+ * [[Graph]]. mission-control has the same type, and it keeps the origin of a link where [[Edge]] has an [[EdgeKind]].
  *
  * @param destination
  *   the destination with its fragment and its query. The Markdown parser percent-encodes the characters that a URI
@@ -40,7 +41,9 @@ final case class Link(text: String, destination: String, line: Maybe[Int] = Abse
 
   def kind: LinkKind = LinkKind.of(destination)
 
-/** Where a link or a path field points. mission-control has the same type, without [[Target.Directory]]. */
+/**
+ * Where a link or a path field points (OKF v0.3 §6). mission-control has the same type, without [[Target.Directory]].
+ */
 enum Target derives CanEqual:
 
   /** A Markdown file of a bundle: a concept, an index, a log, another document, or one that could not be read. */

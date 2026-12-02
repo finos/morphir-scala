@@ -2,7 +2,7 @@ package morphir.knowledge.okf
 
 import kyo.*
 
-/** The direction in which [[Graph.related]] follows the edges. */
+/** The direction in which [[Graph.related]] follows the edges. mission-control has the same type. */
 enum LinkDirection derives CanEqual:
 
   /** The edges from a document: what it relies on. */
@@ -13,7 +13,10 @@ enum LinkDirection derives CanEqual:
 
   case Both
 
-/** The number of steps that [[Graph.related]] goes from its start documents, which is 1 or more. */
+/**
+ * The number of steps that [[Graph.related]] goes from its start documents, which is 1 or more. mission-control has the
+ * same type.
+ */
 opaque type RelatedDepth = Int
 
 object RelatedDepth:
@@ -30,7 +33,12 @@ object RelatedDepth:
     /** The depth as a number. */
     def steps: Int = depth
 
-/** What [[Graph.supersession]] finds (OKF v0.3 §5.4). */
+/**
+ * What [[Graph.supersession]] finds (OKF v0.3 §5.4).
+ *
+ * mission-control's `Bundle::replacement_of` gives only the replacement. It gives none for a cycle, and the last
+ * concept of the chain for a broken path.
+ */
 enum Supersession derives CanEqual:
 
   /** The document is not a concept with `status: deprecated`, so its `superseded_by` has no meaning. */
