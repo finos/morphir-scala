@@ -144,6 +144,11 @@ class KbParsingSpec extends Test[Any]:
       val links = KbStore.extractLinks("```\n[not a link](/nope.md)\n```\n\n[real](/yes.md)\n", 0)
       assert(links.map(_.dest) == Seq("/yes.md"))
     }
+    "regression: a footnote is not a link, and a link inside one still is" in {
+      // Plain CommonMark reads `[^spec]: SPEC` as a link reference definition, so `[^spec]` was a broken link to SPEC.
+      val links = KbStore.extractLinks("A claim.[^spec] Another.[^doc]\n\n[^spec]: SPEC\n[^doc]: See [doc](/doc.md).\n", 0)
+      assert(links.map(_.dest) == Seq("/doc.md"), s"got $links")
+    }
     "skips headings inside fenced code" in {
       val hs = KbIndex.headings("# Real\n\n```bash\n# just a shell comment\n```\n\n## Also real\n")
       assert(hs.map(_._2) == Seq("Real", "Also real"))

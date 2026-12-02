@@ -4,6 +4,7 @@
 //| - io.getkyo::kyo-core:1.0.0-RC7
 //| - org.yaml:snakeyaml:2.6
 //| - org.commonmark:commonmark:0.29.0
+//| - org.commonmark:commonmark-ext-footnotes:0.29.0
 
 /** Loading and parsing: filesystem to [[Kb]].
   *
@@ -14,6 +15,7 @@
 
 import kyo.*
 import scala.jdk.CollectionConverters.*
+import org.commonmark.ext.footnotes.FootnotesExtension
 import org.commonmark.node.{AbstractVisitor, Link, Node, Text}
 import org.commonmark.parser.{IncludeSourceSpans, Parser}
 import org.yaml.snakeyaml.{DumperOptions, LoaderOptions, Yaml}
@@ -24,8 +26,15 @@ import org.yaml.snakeyaml.resolver.Resolver
 
 object KbStore:
 
+  /** Footnotes are part of the OKF v0.3 body dialect (§4.2), and a citation is one (§5.1). Without the extension,
+    * `[^spec]: SPEC` is a link reference definition, and each `[^spec]` reads as a link to a file named SPEC.
+    */
   private val parser: Parser =
-    Parser.builder().includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES).build()
+    Parser
+      .builder()
+      .extensions(java.util.List.of(FootnotesExtension.create()))
+      .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES)
+      .build()
 
   /** SnakeYAML's YAML 1.1 resolver, less the two implicit tags that change a scalar from what the author wrote.
     *
