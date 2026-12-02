@@ -61,10 +61,16 @@ object OkfPath:
       case Present(Version(major, minor)) => major.toInt == 0 && minor.toInt <= 2
       case Present(_)                     => false
 
-  private def segments(path: String): List[String] = path.split('/').iterator.filter(_.nonEmpty).toList
+  private[okf] def segments(path: String): List[String] = path.split('/').iterator.filter(_.nonEmpty).toList
 
   private def fromDirectory(directory: List[String], path: String): PathResolution =
-    // `kept` is innermost first. It holds a `..` only for a step above the bundle root.
+    normalize(directory ++ segments(path)) match
+      case outside @ (".." :: _) => PathResolution.Escapes(outside.mkString("/"))
+      case inside                => PathResolution.InBundle(inside.mkString("/", "/", ""))
+
+  /** Removes `.` segments and applies `..` segments. The result starts with one `..` for each step above the start. */
+  private[okf] def normalize(segments: List[String]): List[String] =
+    // `kept` is innermost first. It holds a `..` only for a step above the start.
     @tailrec def loop(rest: List[String], kept: List[String]): List[String] =
       rest match
         case Nil          => kept.reverse
@@ -74,9 +80,7 @@ object OkfPath:
             case parent :: above if parent != ".." => loop(tail, above)
             case _                                 => loop(tail, ".." :: kept)
         case segment :: tail => loop(tail, segment :: kept)
-    loop(directory ++ segments(path), Nil) match
-      case outside @ (".." :: _) => PathResolution.Escapes(outside.mkString("/"))
-      case inside                => PathResolution.InBundle(inside.mkString("/", "/", ""))
+    loop(segments, Nil)
 
   private val Encoded = """(?:%[0-9A-Fa-f]{2})+""".r
 

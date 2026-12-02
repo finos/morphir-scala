@@ -47,15 +47,28 @@ final case class Bundle(
     invalid: Chunk[InvalidDocument] = Chunk.empty
 ) derives CanEqual:
 
+  /** Every readable document in path order: the concepts, the indexes, the logs and the skipped files. */
+  lazy val documents: Chunk[Concept] =
+    Chunk.from((index.toChunk ++ logs ++ subIndexes ++ concepts ++ skipped).sortBy(_.path))
+
+  /** The readable document at a bundle path, with or without a leading `/`. */
+  def document(path: String): Maybe[Concept] = Maybe.fromOption(byPath.get(path.stripPrefix("/")))
+
+  /** Whether the bundle has a file at a bundle path, with or without a leading `/`. The file can be unreadable. */
+  def contains(path: String): Boolean =
+    val relative = path.stripPrefix("/")
+    byPath.contains(relative) || otherPaths.contains(relative)
+
   /**
    * Resolves the value of a path field in the file at `from`, against the files and the version of this bundle (§6).
    */
   def resolve(from: String, value: String): PathResolution =
-    OkfPath.resolve(from, value, metadata.okfVersion, rootedPaths.contains)
+    OkfPath.resolve(from, value, metadata.okfVersion, contains)
 
-  private lazy val rootedPaths: Set[String] =
-    val documents = index.toChunk ++ logs ++ subIndexes ++ concepts ++ skipped
-    (documents.map(_.path) ++ invalid.map(_.path) ++ assets).map(path => s"/${path.stripPrefix("/")}").toSet
+  private lazy val byPath: Map[String, Concept] =
+    documents.map(document => (document.path.stripPrefix("/"), document)).toMap
+
+  private lazy val otherPaths: Set[String] = (invalid.map(_.path) ++ assets).map(_.stripPrefix("/")).toSet
 
 object Bundle:
 
