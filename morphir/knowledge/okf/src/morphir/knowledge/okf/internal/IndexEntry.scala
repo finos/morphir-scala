@@ -24,8 +24,9 @@ private[okf] object IndexEntry:
     }
 
   /** The bundle paths that the entries of the indexes of a bundle point to. */
-  def listed(bundle: Bundle)
-      : Set[String] = (bundle.index.toChunk ++ bundle.subIndexes).flatMap(of).flatMap(_.path.toChunk).toSet
+  def listed(bundle: Bundle): Set[String] =
+    val indexes = bundle.index.toChunk ++ bundle.subIndexes
+    indexes.flatMap(of).flatMap(_.path.toChunk).toSet
 
   private def read(index: Concept, item: MdNode.ListItem): Maybe[IndexEntry] =
     item.children.headMaybe match

@@ -17,6 +17,12 @@ a release.
   examples. The kyo-ui writer renders the same structure.
 - `morphir-knowledge-okf` has `Concept.citations` and `Concept.citedSources`, which pair each footnote in a concept with
   the `sources` entry that it names.
+- `morphir-knowledge-okf` walks and validates a set of Open Knowledge Format bundles. `Knowledge` places bundles in one
+  store, and `Graph` holds the links between their documents: backlinks, broken links, orphans, related documents and
+  supersession chains. `Okf.validate` runs rule sets and gives a `Report` of ordered findings. `RuleSets` has the OKF
+  v0.3 conformance rules and advisory rules, with the rule names of mission-control v0.3.0. A `Profile` adds vocabulary,
+  rules, severities, links and asset classification. The README of the module has an example, and the differences from
+  mission-control.
 
 ### Changed
 - **Breaking (source):** `Compiler` in `morphir-langkit-markdown` has three new abstract methods, `footnoteReference`,
@@ -44,7 +50,10 @@ a release.
     do not end in `.md` are in `Bundle.assets`, and unreadable documents are in `Bundle.invalid`. A path with a segment
     that starts with `.` is left out.
   - `OkfError.MissingBundleIndex` is removed. Check `Bundle.index` instead.
-  - `OkfError.InvalidFrontmatter` has a second field, the `path` of the document.
+  - `OkfError.InvalidFrontmatter` has two more fields, the `path` of the document and the `line` of the problem.
+  - `Bundle` has a new last field, `profileFailures`, with a default. `Bundle.load` fills it, and `Bundle.parse` does not
+    change. A pattern match on `Bundle(...)` needs one more pattern, and compiled callers of the constructor must be
+    recompiled.
   - `DocKind.of(path)` is replaced by `DocKind.classify(path, frontmatter)`, and `DocKind` has a new case, `Skipped`.
   - `Frontmatter.status` is a `Maybe[Status]`, and `Frontmatter.staleAfter` is a `Maybe[StaleAfter]`. `Status.raw` gives
     the text. `Concept.effectiveStatus`, `isCurrent` and `isStale(now)` apply the rules for absent and malformed values.
