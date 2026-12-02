@@ -492,6 +492,11 @@ private[markdown] object Lower:
             if strong then MdNode.Strong(interior, MdMeta.at(span)) else MdNode.Emphasis(interior, MdMeta.at(span))
           Chunk.from(before) ++ Chunk(node) ++ Chunk.from(after)
 
+      // The node exists only because a definition answered it, so a miss means the tree was edited since. The
+      // reference's own spelling is then all there is to point at.
+      case MdCstNode.FootnoteReference(label, _, span) =>
+        Chunk(MdNode.FootnoteReference(label, definitions.footnoteNamed(label).getOrElse(label), MdMeta.at(span)))
+
       case MdCstNode.Strikethrough(children, span) =>
         Chunk(MdNode.Delete(inlines(children, definitions), MdMeta.at(span)))
 

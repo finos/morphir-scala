@@ -464,10 +464,15 @@ private[markdown] object InlineParser:
       (text.charAt(index) == '!' && index + 1 < text.length && text.charAt(index + 1) == '[')
 
   /**
-   * Parse a link or image beginning at `start`, whose label opens at `open`.
+   * Parse a link, an image or a footnote reference beginning at `start`, whose label opens at `open`.
    *
-   * Returns the index just past the construct and the node, or [[kyo.Absent]] when the text is not a link after all —
+   * Returns the index just past the construct and the node, or [[kyo.Absent]] when the text is none of them after all —
    * in which case the bracket is ordinary text.
+   *
+   * The order is cmark-gfm's, from `handle_close_bracket`: an inline link, then every form of reference link, and a
+   * footnote only when none of them resolved. A `[^a][nope]` whose second label names nothing is therefore a footnote
+   * reference with `[nope]` behind it. An image is never a footnote: `![^a]` fails here as an image, leaves its `!` as
+   * text, and is asked again from the bracket.
    */
   private def linkAt(
       text: String,
@@ -537,8 +542,20 @@ private[markdown] object InlineParser:
               case Absent => Absent
           else Absent
 
+        def footnoteForm: Maybe[(Int, MdNode.PhrasingContent)] =
+          // A label is read raw, the way a link label is: nothing between the brackets is an inline construct.
+          if image || label.length < 2 || label.charAt(0) != '^' then Absent
+          else
+            val written = label.substring(1)
+            definitions.footnoteNamed(written).map { identifier =>
+              val end = close + 1
+              (end, MdNode.FootnoteReference(written, identifier, MdMeta.at(spanOf(start, end, sourceOffsetAt))))
+            }
+
         if inlineForm.isDefined then inlineForm
-        else referenceForm(text, open, close, label, sourceOffsetAt, definitions, build, record)
+        else
+          val reference = referenceForm(text, open, close, label, sourceOffsetAt, definitions, build, record)
+          if reference.isDefined then reference else footnoteForm
 
   /**
    * The three reference forms: `[text][label]`, the collapsed `[text][]`, and the shortcut `[text]`.
