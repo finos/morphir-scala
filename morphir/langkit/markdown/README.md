@@ -24,12 +24,50 @@ Each extension branches at the earliest pipeline stage whose output tree can rec
 [CONTRIBUTING.md](./CONTRIBUTING.md#where-a-profile-dependent-construct-branches) and
 [decision 0015](../../../kb/bundles/morphir/morphir-scala/decisions/0015-profile-branches-at-the-earliest-capable-stage.md).
 
+### Footnotes
+
+`MdExtension.Footnotes` reads `[^label]` references and the definitions they refer to:
+
+```markdown
+Revenue grew[^q3].
+
+[^q3]: Quarterly report, page 4.
+
+    A line indented four columns is still part of the footnote.
+```
+
+It is off until you turn it on, and `MdProfile.gfm` does not include it. GitHub renders footnotes, but the GitHub
+Flavored Markdown specification does not define them, and `MdProfile.gfm` is the specification. For both:
+
+```scala
+import morphir.langkit.markdown.*
+
+val github = MdProfile.gfm.withExtension(MdExtension.Footnotes)
+
+MD.parser.parse(source)(using github)
+```
+
+Because there is no specification, the reference is cmark-gfm, GitHub's own implementation:
+
+- A reference is a footnote only when the document has a definition for its label, before or after it. If not, it stays
+  text. Labels match without regard to case.
+- A link wins over a footnote: `[^note](/target)` is a link.
+- The AST keeps each definition where it was written, so the Markdown writer puts it back there. The HTML and kyo-ui
+  writers move the referenced definitions to one section after the body, numbered in order of first use, with a link
+  back to each reference. They leave out a definition that nothing refers to.
+
+One rule is not cmark-gfm's. There, a line of only spaces ends a definition. Here it is a blank line, as it is in every
+other container, so the indented lines after it are still part of the footnote.
+
+### Conformance
+
 Conformance is measured against each dialect's own published example set, byte-exact through the ScalaTags oracle:
 
 - **CommonMark 0.31.2**: 652 of 652.
 - **GitHub Flavored Markdown 0.29-gfm**: 662 of 663 measured examples, plus nine recorded divergences — nested
   strong-emphasis examples that match no published CommonMark release — and one open gap (`morphir-t3p.8`, an
   escaped pipe inside a code span inside a table cell).
+- **cmark-gfm footnotes**: 3 of 3, from the footnote sections of its `test/extensions.txt`.
 
 The Markdown writer carries the same guarantee: every measured GFM example, scoped to the one extension its own
 fence claims, survives a write/read round trip with an identical render, exactly as the CommonMark corpus already

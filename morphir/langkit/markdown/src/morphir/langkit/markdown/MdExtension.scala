@@ -48,6 +48,10 @@ enum MdExtension(val specTag: String) derives CanEqual:
    * GitHub renders these, and no specification defines them, so they are not one of the [[MdExtension.gfm]] five and a
    * caller who wants GitHub's behaviour writes `MdProfile.gfm.withExtension(MdExtension.Footnotes)`. The reference is
    * cmark-gfm, GitHub's implementation, whose name for the option is what `specTag` holds.
+   *
+   * It branches at two stages, each the earliest that can record its half. The block parse decides that a line opens a
+   * definition, because that decides what the lines after it belong to. The inline parse decides that a `[^label]` is a
+   * reference, because it is the first to run with every definition in the document known.
    */
   case Footnotes extends MdExtension("footnotes")
 

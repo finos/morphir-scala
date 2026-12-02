@@ -8,7 +8,19 @@ a release.
 
 ## [0.5.0-M14]
 
+### Added
+- `morphir-langkit-markdown` reads and writes footnotes: `[^label]` references and `[^label]: …` definitions. Turn them
+  on with `MdExtension.Footnotes`. `MdProfile.gfm` does not include them, because the GitHub Flavored Markdown
+  specification does not define them; for GitHub's behavior, use `MdProfile.gfm.withExtension(MdExtension.Footnotes)`.
+  The AST has `MdNode.FootnoteDefinition` and `MdNode.FootnoteReference`, the CST has the matching nodes, and the `dsl`
+  has `footnote` and `footnoteRef`. The ScalaTags writer renders footnotes as cmark-gfm does, and passes its 3 footnote
+  examples. The kyo-ui writer renders the same structure.
+
 ### Changed
+- **Breaking (source):** `Compiler` in `morphir-langkit-markdown` has three new abstract methods, `footnoteReference`,
+  `footnoteItem` and `footnotes`. Add them to each `Compiler` that you wrote. `MdNode.FlowContent` now includes
+  `FootnoteDefinition`, and `MdNode.PhrasingContent` includes `FootnoteReference`. Add a case to each exhaustive match
+  over these types, over `MdNode`, or over `MdCstNode`.
 - The OpenSpec tasks use the pinned `mission-control-tools` 0.1.1 binary instead of the copied MoonBit script.
   The repository no longer installs MoonBit, and `mise run openspec:test` is removed; use `mise run openspec:verify`.
 - `mission-control-tools` moves from 0.1.1 to 0.1.3, which accepts OpenSpec 2.2 in `openspec:setup`. OpenSpec stays
