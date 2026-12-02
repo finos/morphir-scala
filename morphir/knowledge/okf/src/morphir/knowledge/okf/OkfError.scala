@@ -6,8 +6,14 @@ import morphir.langkit.markdown.MdParseError
 /** A failure while parsing an OKF document or bundle, or while building a value that the library checks. */
 enum OkfError derives CanEqual:
 
-  /** The frontmatter block is not a YAML mapping (OKF v0.3 §4). `path` is absent when only the text was parsed. */
-  case InvalidFrontmatter(message: String, path: Maybe[String] = Absent)
+  /**
+   * The frontmatter block is not a YAML mapping (OKF v0.3 §4). `path` is absent when only the text was parsed.
+   *
+   * @param line
+   *   the line of the problem, counted from 1 in the file, or in the text when only the text was parsed. Not every
+   *   problem has one.
+   */
+  case InvalidFrontmatter(message: String, path: Maybe[String] = Absent, line: Maybe[Int] = Absent)
   case Markdown(error: MdParseError)
 
   /** A text that is not a [[BundleLabel]]. */
@@ -31,11 +37,11 @@ enum OkfError derives CanEqual:
   /** The error as one clause, for a person to read. */
   def show: String =
     this match
-      case InvalidFrontmatter(message, _) => message
-      case Markdown(error)                => error.message
-      case InvalidLabel(text)             => s"`$text` is not a bundle label"
-      case InvalidStorePath(text)         => s"`$text` is above the root of the store"
-      case DuplicateLabel(label)          => s"two bundles have the label `${label.value}`"
-      case NestedRoots(outer, inner)      => s"the bundle `${inner.value}` is inside the bundle `${outer.value}`"
-      case InvalidDepth(steps)            => s"a depth is 1 or more, and $steps is not"
-      case InvalidRuleName(text)          => s"`$text` is not a rule name in kebab case"
+      case InvalidFrontmatter(message, _, _) => message
+      case Markdown(error)                   => error.message
+      case InvalidLabel(text)                => s"`$text` is not a bundle label"
+      case InvalidStorePath(text)            => s"`$text` is above the root of the store"
+      case DuplicateLabel(label)             => s"two bundles have the label `${label.value}`"
+      case NestedRoots(outer, inner)         => s"the bundle `${inner.value}` is inside the bundle `${outer.value}`"
+      case InvalidDepth(steps)               => s"a depth is 1 or more, and $steps is not"
+      case InvalidRuleName(text)             => s"`$text` is not a rule name in kebab case"

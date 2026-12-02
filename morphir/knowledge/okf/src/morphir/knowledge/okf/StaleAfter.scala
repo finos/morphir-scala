@@ -29,7 +29,7 @@ object StaleAfter:
    */
   def parse(raw: String): StaleAfter =
     val instant = raw match
-      case Date(date)                                           => utc(s"${date}T00:00:00Z")
+      case Date(_)                                              => parseDate(raw)
       case DateTime(date, time, fraction, sign, hours, minutes) =>
         // An instant has nanosecond precision, and RFC 3339 sets no limit on the digits of a fraction.
         val digits = Maybe(fraction).map(_.take(10)).getOrElse("")
@@ -41,6 +41,12 @@ object StaleAfter:
         }
       case _ => Absent
     instant.map(At(_)).getOrElse(Malformed(raw))
+
+  /** The start in UTC of a real calendar date in the form `YYYY-MM-DD`, which is also the form of §9. */
+  private[okf] def parseDate(raw: String): Maybe[Instant] =
+    raw match
+      case Date(date) => utc(s"${date}T00:00:00Z")
+      case _          => Absent
 
   private def utc(text: String): Maybe[Instant] = Instant.parse(text).toMaybe
 

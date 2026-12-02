@@ -32,12 +32,12 @@ private[okf] object FrontmatterReader:
       case Result.Success(YamlValue.Mapping(entries))                => decode(lastOfEachKey(entries))
       case Result.Success(YamlValue.Scalar(_, Structure.Value.Null)) =>
         Result.succeed(Frontmatter.Decoded(Frontmatter.empty))
-      case Result.Success(_)     => invalid("frontmatter is not a YAML mapping")
-      case Result.Failure(error) => invalid(error)
-      case Result.Panic(error)   => Result.Panic(error)
+      case Result.Success(_)       => invalid("frontmatter is not a YAML mapping", Present(1))
+      case Result.Failure(problem) => invalid(problem.message, problem.line)
+      case Result.Panic(error)     => Result.Panic(error)
 
-  private def invalid(message: String): Result[OkfError, Nothing] =
-    Result.fail(OkfError.InvalidFrontmatter(message))
+  private def invalid(message: String, line: Maybe[Int] = Absent): Result[OkfError, Nothing] =
+    Result.fail(OkfError.InvalidFrontmatter(message, line = line))
 
   /** Producers must not write duplicate keys (§4). When one does, the last value counts. */
   private def lastOfEachKey(entries: Chunk[(String, YamlValue)]): Chunk[(String, YamlValue)] =

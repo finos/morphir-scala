@@ -187,8 +187,8 @@ class BundleTests extends Test[Any]:
       val bundle = parse("notes.md" -> "---\n- a\n- b\n---\n\nBody\n", "orders.md" -> table)
       assert(bundle.invalid.map(_.path) == Chunk("notes.md"))
       bundle.invalid(0).error match
-        case OkfError.InvalidFrontmatter(_, path) => assert(path == Present("notes.md"))
-        case _                                    => assert(false)
+        case OkfError.InvalidFrontmatter(_, path, _) => assert(path == Present("notes.md"))
+        case _                                       => assert(false)
       assert(paths(bundle.concepts) == Chunk("orders.md"))
       assert(bundle.skipped.isEmpty)
     }

@@ -55,8 +55,9 @@ final case class Concept(
   def lineOfKey(key: String): Maybe[Int] = Maybe.fromOption(keyLines.get(key))
 
   private lazy val keyLines: Map[String, Int] =
-    // The text starts on the line after the opening fence.
-    frontmatterText.map(text => KeyLines.read(text.unwrap)).getOrElse(Map.empty).map((key, line) => (key, line + 1))
+    frontmatterText.map(text => KeyLines.read(text.unwrap)).getOrElse(Map.empty).map((key, line) =>
+      (key, Concept.lineInFile(line))
+    )
 
   /**
    * The links of the body in document order: inline links, reference-style links and autolinks (OKF v0.3 §6.1). Images
@@ -101,10 +102,14 @@ object Concept:
           }
     }
 
+  /** The frontmatter text starts on the second line of the file, after the opening fence. */
+  private def lineInFile(lineInFrontmatter: Int): Int = lineInFrontmatter + 1
+
   private def frontmatter(path: String, raw: String): Result[OkfError, Frontmatter.Decoded] =
     Frontmatter.decode(raw).mapFailure {
-      case OkfError.InvalidFrontmatter(message, _) => OkfError.InvalidFrontmatter(message, Present(path))
-      case other                                   => other
+      case OkfError.InvalidFrontmatter(message, _, line) =>
+        OkfError.InvalidFrontmatter(message, Present(path), line.map(lineInFile))
+      case other => other
     }
 
   private def markdown(source: String): Result[OkfError, MdNode.Root] =

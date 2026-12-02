@@ -2,6 +2,7 @@ package morphir.knowledge.okf.internal
 
 import kyo.*
 import kyo.schema.*
+import morphir.knowledge.okf.LineIndex
 
 import scala.annotation.tailrec
 
@@ -42,11 +43,29 @@ private[okf] object YamlValue:
   /** An alias can repeat a value that itself holds aliases, so a short text can stand for a huge value. */
   private val MaxValues: Int = 100000
 
-  def parse(raw: String): Result[String, YamlValue] =
+  /** Why a text is not a YAML value, and the line of it, counted from 1. */
+  final case class Problem(message: String, line: Maybe[Int] = Absent) derives CanEqual
+
+  def parse(raw: String): Result[Problem, YamlValue] =
     Yaml.parse(raw) match
       case Result.Success(node)  => read(node, Expansion(Map.empty, 0)).map(_.value)
-      case Result.Failure(error) => Result.fail(error.toString)
+      case Result.Failure(error) => Result.fail(problem(raw, error))
       case Result.Panic(error)   => Result.Panic(error)
+
+  private val Located = """(?s)(.*) at line \d+, column \d+""".r
+
+  /**
+   * Kyo puts the reason in the place of the target type, with a line that is not a line of the file. Its message quotes
+   * the source over several lines.
+   */
+  private def problem(raw: String, error: DecodeException): Problem =
+    error match
+      case ParseException(_, _, reason, _, position) if position >= 0 =>
+        val message = reason match
+          case Located(text) => text
+          case text          => text
+        Problem(message, Present(LineIndex.of(raw).lineOf(position)))
+      case other => Problem(other.toString)
 
   /** The anchors defined so far, each with its value and size, and the number of values read so far. */
   private final case class Expansion(anchors: Map[String, (value: YamlValue, size: Int)], size: Int):
@@ -60,7 +79,7 @@ private[okf] object YamlValue:
 
   private type Step = (value: YamlValue, expansion: Expansion)
 
-  private def read(node: Yaml.Node, before: Expansion): Result[String, Step] =
+  private def read(node: Yaml.Node, before: Expansion): Result[Problem, Step] =
     node match
       case Yaml.Node.Scalar(text, meta) =>
         val value = Scalar(text, coreValue(text, meta))
@@ -79,16 +98,16 @@ private[okf] object YamlValue:
       case Yaml.Node.Alias(name, mark) =>
         before.anchors.get(name.value) match
           case Some((_, size)) if before.size + size > MaxValues =>
-            Result.fail(s"aliases expand to more than $MaxValues values")
+            Result.fail(Problem(s"aliases expand to more than $MaxValues values", Present(mark.line)))
           case Some((value, size)) => Result.succeed((value = value, expansion = before.grow(size)))
-          case None => Result.fail(s"unknown alias '${name.value}' at line ${mark.line}, column ${mark.column}")
+          case None                => Result.fail(Problem(s"unknown alias '${name.value}'", Present(mark.line)))
 
-  private def readAll(nodes: Chunk[Yaml.Node], before: Expansion): Result[String, (Chunk[YamlValue], Expansion)] =
+  private def readAll(nodes: Chunk[Yaml.Node], before: Expansion): Result[Problem, (Chunk[YamlValue], Expansion)] =
     @tailrec def loop(
         rest: List[Yaml.Node],
         done: List[YamlValue],
         expansion: Expansion
-    ): Result[String, (Chunk[YamlValue], Expansion)] =
+    ): Result[Problem, (Chunk[YamlValue], Expansion)] =
       rest match
         case Nil          => Result.succeed((Chunk.from(done.reverse), expansion))
         case node :: tail =>

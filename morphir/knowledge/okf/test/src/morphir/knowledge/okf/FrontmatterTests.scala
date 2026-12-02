@@ -111,7 +111,7 @@ class FrontmatterTests extends Test[Any]:
   "a frontmatter block that is not a mapping" - {
     "a list is an error that names the file" in {
       Concept.parse("notes.md", "---\n- a\n- b\n---\n\nBody\n") match
-        case Result.Failure(OkfError.InvalidFrontmatter(message, path)) =>
+        case Result.Failure(OkfError.InvalidFrontmatter(message, path, _)) =>
           assert(path == Present("notes.md"))
           assert(message.contains("mapping"))
         case _ => assert(false)
@@ -120,8 +120,20 @@ class FrontmatterTests extends Test[Any]:
       assert(Frontmatter.parse("just text").isFailure)
     "YAML that does not parse is an error that names the file" in {
       Concept.parse("notes.md", "---\ntitle: [unclosed\n---\n\nBody\n") match
-        case Result.Failure(OkfError.InvalidFrontmatter(_, path)) => assert(path == Present("notes.md"))
-        case _                                                    => assert(false)
+        case Result.Failure(OkfError.InvalidFrontmatter(_, path, _)) => assert(path == Present("notes.md"))
+        case _                                                       => assert(false)
+    }
+    "the error has a message without the source, and the line in the file" in {
+      def error(source: String)               = Concept.parse("notes.md", s"---\n$source\n---\n").failure
+      def invalid(message: String, line: Int) =
+        Present(OkfError.InvalidFrontmatter(message, Present("notes.md"), Present(line)))
+      assert(error("type: a\nb: [1\nc: 2") == invalid("Unterminated flow collection", 3))
+      assert(error("type: a\nb: *nope") == invalid("unknown alias 'nope'", 3))
+      assert(error("- a\n- b") == invalid("frontmatter is not a YAML mapping", 2))
+      assert(
+        Frontmatter.parse("type: a\nb: [1").failure ==
+          Present(OkfError.InvalidFrontmatter("Unterminated flow collection", line = Present(2)))
+      )
     }
     "an undefined alias is an error" in
       assert(Frontmatter.parse("type: *nope").isFailure)
