@@ -67,33 +67,33 @@ one reviewable slice, and each is green on its own. Unless a task says otherwise
 
 ## 3. Rule packs and layers (PACK-1, PACK-2, PACK-3)
 
-- [ ] 3.1 Add `RulePack.parse`, `PackError` and `PackProblem`. Use a strict reader over Kyo's `Yaml.parse`
-  nodes. The line is that of the key at fault: from the marks for block mappings, and from an internal locator inside
-  flow collections, where the RC7 marks are wrong. Verify with tests for:
+- [x] 3.1 Add `RulePack.parse`, `PackError` and `PackProblem`. Use a strict reader over the tree that Kyo's `Yaml.parse`
+  gives. The line is that of the key at fault, from an internal locator, because the RC7 marks are wrong for several
+  kinds of node. Verify with tests for:
   - "Parse rule packs", including "Unknown key in a multiline flow mapping"
   - "Check rule names in packs", where a duplicate name reports the second definition's line
   - "Default rule severity" and "Exactly one check per rule"
   - "Accept mission-control's documented pack format": copy the format example from mission-control v0.3.0
     `pkgs/okf/packs/README.mbt.md`, with a provenance comment
-- [ ] 3.2 Compile selectors and the five checks into `Rule`s. `one-of` reports one finding per bad value. Add
+- [x] 3.2 Compile selectors and the five checks into `Rule`s. `one-of` reports one finding per bad value. Add
   `RulePack.profile` and `PackLoad.read`: an invalid pack gives `rule-pack-invalid` with a pack subject. Verify with
   tests for "Select documents", each scenario of the five check requirements (including "Two bad values in a list"),
   "Run a pack as a profile" and "Keep other packs when one is invalid".
-- [ ] 3.3 Add `PolicyLayer`, `Layer`, `RulePlan.merge` (one plan per bundle, plus a default plan), `replaces`, refusal
+- [x] 3.3 Add `PolicyLayer`, `RuleLayer`, `RulePlan.merge` (one plan per bundle, plus a default plan), `replaces`, refusal
   of a duplicate rule name, `rule-override-refused` and `rule-disabled`. Scope each bundle-layer rule's selector and
   vocabulary to its bundle before evaluation, and apply bundle-layer severities and disabling to that bundle's
   findings. Verify with tests for:
   - "Merge rule layers", including "Same rule name defined again"
   - every scenario under "Scope bundle-layer rules to their bundle"
   - "Replace rules" and "Explain merge results"
-- [ ] 3.4 Add `PackTest`, `PackTest.fixturePath` and `PackTest.compare`: `missing` and `unexpected`, own rules only, an
+- [x] 3.4 Add `PackTest`, `PackTest.fixturePath` and `PackTest.compare`: `missing` and `unexpected`, own rules only, an
   absent line matches any line, and matching is one-to-one. Verify with every scenario under "Test packs with their own
   cases", using in-memory fixtures.
-- [ ] 3.5 Port mission-control v0.3.0's 34 pack tests (`packs_test`, `checks_test`, `layers_test`, `invalid_test`) as a
+- [x] 3.5 Port mission-control v0.3.0's 34 pack tests (`packs_test`, `checks_test`, `layers_test`, `invalid_test`) as a
   Scala parity suite. Each case cites its source file and test name, and keeps the original's inputs and expected
   results. Verify that the "Parity suite" scenario passes, and list in the pull request description any case that
   cannot be ported, with the reason.
-- [ ] 3.6 Document the pack format and layering in the module README, with a link to mission-control's documentation
+- [x] 3.6 Document the pack format and layering in the module README, with a link to mission-control's documentation
   for the shared format and a note that the parity suite pins behavior. Extend the `CHANGELOG.md` entry. Verify with
   `./mill --ticker false -i ci.lint`.
 

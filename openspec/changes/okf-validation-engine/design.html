@@ -282,12 +282,12 @@ are equal, the duplicate is ignored.</p>
 to <code>Structure.Value</code>. Then a hand-written reader checks the strict format: unknown keys are errors, there
 is exactly one check per rule, names are kebab case and unique, and severities are known. This is a strict
 <em>producer</em> format. The OKF rule that unknown keys must be accepted applies to bundles, not to packs.</p>
-<p>The errors must give line numbers, for any YAML form, including flow mappings over several lines. In the pinned
-<code>kyo-schema-yaml</code> (1.0.0-RC7), the marks of <code>Yaml.parse</code> are correct for block mappings only:
-every node inside a flow collection gets the position after that collection, in <code>Yaml.cst</code> too. The strict
-reader therefore takes lines from the marks of block nodes, and uses a small internal locator for keys inside a flow
-collection. The locator scans the source text of that collection and skips quoted scalars and comments. For a duplicate
-rule name, the line is that of the second <code>name</code> key. Errors are
+<p>The errors must give line numbers, for any YAML form, including flow mappings over several lines. The marks of the
+pinned <code>kyo-schema-yaml</code> (1.0.0-RC7) cannot give them. Three kinds of node have a wrong position, in
+<code>Yaml.parse</code> and in <code>Yaml.cst</code>: every node inside a flow collection, the first key of a compact
+list item (<code>- name: x</code>), and a block scalar. The strict reader therefore takes only the tree from Kyo. An
+internal locator (<code>LocatedYaml</code>) walks the source once, in document order, and finds each node of that tree
+again. For a duplicate rule name, the line is that of the second <code>name</code> key. Errors are
 <code>PackError(line, problem: PackProblem)</code>, an enum with one case per format rule.</p>
 <p><code>RulePack.parse(origin, text): Result[PackError, RulePack]</code> is the strict entry point.
 <code>PackLoad.read(origin, text): PackLoad</code> never fails: an invalid pack becomes a profile whose only rule
@@ -300,11 +300,11 @@ through exactly the same engine path as code.</p>
 <h3 id="pack-2">PACK-2. Layers give a plan per bundle</h3>
 <pre><code class="language-scala">final case class PolicyLayer(sources: Chunk[RuleSource], severities: Chunk[(RuleName, Severity)],
                              disabled: Chunk[RuleName], overridable: Chunk[RuleName])
-enum Layer:
+enum RuleLayer:   // kyo has a type Layer
   case ForBundle(label: BundleLabel, sources: Chunk[RuleSource], severities: ..., disabled: ...)
   case CommandLine(sources: Chunk[RuleSource], severities: ..., disabled: ...)
 object RulePlan:
-  def merge(base: Chunk[RuleSet], policy: PolicyLayer, layers: Chunk[Layer]): RulePlan
+  def merge(base: Chunk[RuleSet], policy: PolicyLayer, layers: Chunk[RuleLayer]): RulePlan
 </code></pre>
 <p>A bundle layer applies only to that bundle. The merge gives one effective plan for each bundle label, plus a
 default plan for subjects outside every bundle. For each rule, a plan records the effective severity, the layer that
@@ -326,6 +326,9 @@ That is correct, because they change how a finding is reported, not what the rul
 when <code>frontmatter-unknown-key</code> runs. Profile relations are not scoped, because packs do not add relations,
 and code profiles apply to the whole run.</li>
 </ul>
+<p><code>replaces</code> is not limited to overridable rules, as in mission-control. A bundle layer can therefore put a
+weaker rule in the place of a rule of the policy root. The plan shows it (<code>replacedBy</code>), and no finding
+reports it.</p>
 <p>The order is the fixed layer order, and inside a layer it is source order. The merge is a fold over that sequence,
 so two merges of the same input are equal.</p>
 
@@ -367,7 +370,7 @@ base, with v0.2 rule meanings. Its rule names differ from the v0.3 set, so it is
 <tbody>
 <tr><td>Scope: about 40 public types in one PR.</td><td>Tasks land in three reviewable slices (traversal, validation, packs). Each slice is green on its own and can be its own PR on one branch.</td></tr>
 <tr><td>Drift from mission-control as it evolves.</td><td>The pin is v0.3.0. VAL-4 lists the deliberate differences. A follow-up compares rule names when mission-control releases.</td></tr>
-<tr><td>Kyo YAML marks are wrong inside flow collections in RC7, and can change in a later version.</td><td>Tests pin lines for block, single-line flow and multiline flow keys, and for a duplicate rule name. A mismatch fails the build at a Kyo upgrade.</td></tr>
+<tr><td>The locator disagrees with the tree that Kyo gives, for example for a block key with a colon in it, which RC7 misreads.</td><td>Tests pin lines for block, single-line flow and multiline flow keys, and for a duplicate rule name. A mismatch fails the build at a Kyo upgrade.</td></tr>
 <tr><td>Bundle-scoped rules and whole-run rules disagree about vocabulary.</td><td>Vocabulary scope follows the rule scope (PACK-2). The "Bundle vocabulary" scenario pins it.</td></tr>
 <tr><td>Graph memory on a large knowledge base.</td><td>The graph is built once per run, and the edges are shared. The <code>kb/</code> tree (about 230 documents) is the size target, measured by a test over the vendored sample bundles and a generated 2,000-concept bundle.</td></tr>
 <tr><td>Two OKF checkers in the repository until <code>kb check</code> moves over.</td><td>A beads follow-up tracks the port. The rule names already match, so the port maps one name to one name.</td></tr>
