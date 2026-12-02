@@ -12,9 +12,6 @@ import morphir.langkit.markdown.*
  * construct this learns to recognise turns text that used to be literal into a typed node, so the set of cases grows
  * while the entry point does not.
  */
-/** A link reference definition: what a `[label]: destination "title"` line contributes. */
-private[markdown] final case class LinkDefinition(destination: String, title: Maybe[String])
-
 private[markdown] object InlineParser:
 
   /**
@@ -93,7 +90,7 @@ private[markdown] object InlineParser:
   def parse(
       text: String,
       sourceOffsetAt: Int => Int,
-      definitions: Map[String, LinkDefinition] = Map.empty,
+      definitions: Definitions = Definitions.empty,
       notes: Maybe[InlineNotes] = Absent
   )(using MdProfile): Chunk[MdNode.PhrasingContent] =
     ExtendedAutolinks.extendAutolinks(parseNested(text, sourceOffsetAt, definitions, notes), text, sourceOffsetAt)
@@ -109,7 +106,7 @@ private[markdown] object InlineParser:
   private def parseNested(
       text: String,
       sourceOffsetAt: Int => Int,
-      definitions: Map[String, LinkDefinition] = Map.empty,
+      definitions: Definitions = Definitions.empty,
       notes: Maybe[InlineNotes] = Absent
   )(using MdProfile): Chunk[MdNode.PhrasingContent] =
     val items = scanItems(text, sourceOffsetAt, definitions, notes)
@@ -145,7 +142,7 @@ private[markdown] object InlineParser:
   private def scanItems(
       text: String,
       sourceOffsetAt: Int => Int,
-      definitions: Map[String, LinkDefinition],
+      definitions: Definitions,
       notes: Maybe[InlineNotes]
   )(using MdProfile): scala.collection.mutable.ArrayBuffer[Item] =
     val items        = scala.collection.mutable.ArrayBuffer.empty[Item]
@@ -333,7 +330,7 @@ private[markdown] object InlineParser:
       text: String,
       index: Int,
       sourceOffsetAt: Int => Int,
-      definitions: Map[String, LinkDefinition],
+      definitions: Definitions,
       notes: Maybe[InlineNotes]
   ): Maybe[(Int, MdNode.PhrasingContent)] =
     val char = text.charAt(index)
@@ -478,7 +475,7 @@ private[markdown] object InlineParser:
       open: Int,
       image: Boolean,
       sourceOffsetAt: Int => Int,
-      definitions: Map[String, LinkDefinition],
+      definitions: Definitions,
       notes: Maybe[InlineNotes]
   ): Maybe[(Int, MdNode.PhrasingContent)] =
     labelEnd(text, open) match
@@ -555,7 +552,7 @@ private[markdown] object InlineParser:
       close: Int,
       label: String,
       sourceOffsetAt: Int => Int,
-      definitions: Map[String, LinkDefinition],
+      definitions: Definitions,
       build: (Int, String, Maybe[String], Boolean) => Maybe[(Int, MdNode.PhrasingContent)],
       record: (
           LinkForm,
@@ -578,11 +575,11 @@ private[markdown] object InlineParser:
     // The shortcut and collapsed forms take the link text as their label, and the text may hold what a label may not.
     if !isLabel(referenceLabel) then Absent
     else
-      definitions.get(normalizeLabel(referenceLabel)) match
+      definitions.linkNamed(referenceLabel) match
         // Normalised here rather than when the definition was recorded, so a definition keeps the destination the author
         // wrote and every use of it is encoded the same way an inline destination would be: `/φου` reaches the writer as
         // `/%CF%86%CE%BF%CF%85`.
-        case Some(definition) =>
+        case Present(definition) =>
           val built = build(end, definition.destination, definition.title, true)
           if built.isDefined then
             explicit match
@@ -592,7 +589,7 @@ private[markdown] object InlineParser:
                 else record(LinkForm.ReferenceFull, Absent, Absent, Present((start = close + 2, end = secondClose)))
               case Absent => record(LinkForm.ReferenceShortcut, Absent, Absent, Absent)
           built
-        case None => Absent
+        case Absent => Absent
 
   /**
    * Where a link *label* closes: at the first `]` that no backslash escapes.
@@ -993,7 +990,7 @@ private[markdown] object InlineParser:
     case _                         => false
 
   /** The plain text of a label, which is what an `alt` attribute can hold. */
-  private def plainText(label: String, definitions: Map[String, LinkDefinition]): String =
+  private def plainText(label: String, definitions: Definitions): String =
     parseNested(label, identity, definitions).map(plainOf).mkString
 
   /** Flatten a node to the text an attribute can carry: markup contributes its content, not its markers. */

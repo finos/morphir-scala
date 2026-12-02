@@ -175,6 +175,9 @@ private[markdown] object CstParser:
       val all = merged(markers, own)
       MdCstNode.BlockQuote(assembleRegion(source, span, all, children), span)
 
+    case CstFragment.FootnoteDefinition(label, span, own, children) =>
+      MdCstNode.FootnoteDefinition(label, assembleRegion(source, span, merged(markers, own), children), span)
+
     case CstFragment.BulletList(bullet, tight, span, items) =>
       MdCstNode.BulletList(bullet, tight, assembleRegion(source, span, markers, items), span)
 

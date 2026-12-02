@@ -43,7 +43,7 @@ private[markdown] object Parser:
   ): Result[MdParseError, (MdNode.Root, ScanMetrics)] =
     SourceScanner.scan(source, budget, phase = Present(BlocksPhase)) { scanner =>
       scanner.chargeOutputNodes(NodeCount.one)
-      val definitions = scala.collection.mutable.Map.empty[String, LinkDefinition]
+      val definitions = DefinitionCollector()
       val cursor      = ContainerCursor.top(scanner)
       val front       = frontMatterOf(cursor, profile)
       val blocks      = parseBlocks(cursor, definitions, Absent, profile)
@@ -69,7 +69,7 @@ private[markdown] object Parser:
   ): Result[MdParseError, Chunk[CstFragment]] =
     SourceScanner.scan(source, budget, phase = Present(BlocksPhase)) { scanner =>
       scanner.chargeOutputNodes(NodeCount.one)
-      val definitions = scala.collection.mutable.Map.empty[String, LinkDefinition]
+      val definitions = DefinitionCollector()
       val collector   = CstCollector()
       val cursor      = ContainerCursor.top(scanner)
       // Recorded before the block phase runs, so the fragment sits first in source order the way every other one does.
@@ -155,11 +155,11 @@ private[markdown] object Parser:
    * Link reference definitions may appear after the text that uses them, so no prose can be parsed until the whole
    * document has been read. A block with no prose resolves to itself.
    */
-  private[internal] final case class Deferred(resolve: Map[String, LinkDefinition] => MdNode.FlowContent)
+  private[internal] final case class Deferred(resolve: Definitions => MdNode.FlowContent)
 
   private[internal] object Deferred:
-    def ready(block: MdNode.FlowContent): Deferred                                = Deferred(_ => block)
-    def prose(build: Map[String, LinkDefinition] => MdNode.FlowContent): Deferred = Deferred(build)
+    def ready(block: MdNode.FlowContent): Deferred                = Deferred(_ => block)
+    def prose(build: Definitions => MdNode.FlowContent): Deferred = Deferred(build)
 
   /**
    * What a line starts, decided in one pass.
@@ -178,6 +178,7 @@ private[markdown] object Parser:
     case Html(kind: HtmlBlockKind)
     case BulletItem(marker: BulletMarker)
     case OrderedItem(marker: OrderedMarker)
+    case FootnoteDefinition(label: String)
     case Text
 
   /**
@@ -189,8 +190,14 @@ private[markdown] object Parser:
    */
   private[internal] final case class Classified(kind: LineKind, setext: Maybe[HeadingLevel])
 
-  /** Precedence follows the spec: indentation first, then the leaf openers, then list markers, then prose. */
-  private[internal] def classify(scanner: SourceScanner, line: Line): Classified =
+  /**
+   * Precedence follows the spec: indentation first, then the leaf openers, then list markers, then prose.
+   *
+   * A footnote definition is asked for last, and only when the profile enables it, because no other opener starts with
+   * a `[`. Being a kind of its own is what makes it interrupt whatever prose or table rows came before it, and what
+   * puts it ahead of a link reference definition, which is only ever taken off the front of a paragraph.
+   */
+  private[internal] def classify(scanner: SourceScanner, line: Line, profile: MdProfile): Classified =
     inspectLine(scanner, line) { text =>
       val setext  = setextUnderlineOf(text)
       val trimmed = text.trim
@@ -215,9 +222,19 @@ private[markdown] object Parser:
                           case Absent          =>
                             orderedItem(text) match
                               case Present(marker) => LineKind.OrderedItem(marker)
-                              case Absent          => LineKind.Text
+                              case Absent          =>
+                                footnoteLabel(text, profile) match
+                                  case Present(label) => LineKind.FootnoteDefinition(label)
+                                  case Absent         => LineKind.Text
       Classified(kind, setext)
     }
+
+  /** The label of the footnote definition a line opens, its indentation already known to be under four columns. */
+  private def footnoteLabel(text: String, profile: MdProfile): Maybe[String] =
+    if !profile.supports(MdExtension.Footnotes) then Absent
+    else
+      val from = ContainerPrefix.skipSpaces(text, 0, 3)
+      FootnoteMarker.endOf(text, from).map(end => FootnoteMarker.labelOf(text, from, end))
 
   /** The setext level a line would close a paragraph with, judged on its characters alone. */
   private def setextUnderlineOf(text: String): Maybe[HeadingLevel] =
@@ -261,14 +278,15 @@ private[markdown] object Parser:
 
   private def parseBlocks(
       cursor: ContainerCursor,
-      definitions: scala.collection.mutable.Map[String, LinkDefinition],
+      definitions: DefinitionCollector,
       cst: Maybe[CstCollector],
       profile: MdProfile
   ): Chunk[MdNode.FlowContent] =
     val run = parseDeferred(cursor, definitions, cst, profile)
     // Second phase: every definition in the document is known now, so prose can resolve references that point
     // forward as well as back.
-    Chunk.from(run.blocks.map(_.resolve(definitions.toMap)))
+    val defs = definitions.result
+    Chunk.from(run.blocks.map(_.resolve(defs)))
 
   /**
    * Read every block the cursor's container holds, with prose left unresolved.
@@ -307,7 +325,7 @@ private[markdown] object Parser:
 
   private def parseDeferred(
       cursor: ContainerCursor,
-      definitions: scala.collection.mutable.Map[String, LinkDefinition],
+      definitions: DefinitionCollector,
       cst: Maybe[CstCollector],
       profile: MdProfile
   ): BlockRun =
@@ -321,7 +339,7 @@ private[markdown] object Parser:
       scanner.requireProgress(BlocksPhase) {
         val opening = cursor.checkpoint()
         cursor.readLine().foreach { line =>
-          val classified = classify(scanner, line)
+          val classified = classify(scanner, line, profile)
           if classified.kind == LineKind.Blank then blankSince = true
           else
             val opened = classified.kind match
@@ -353,6 +371,9 @@ private[markdown] object Parser:
               case LineKind.OrderedItem(marker) =>
                 cursor.restore(opening)
                 readOrderedList(cursor, definitions, marker, line.offset, cst, profile)
+              case LineKind.FootnoteDefinition(label) =>
+                cursor.restore(opening)
+                readFootnoteDefinition(cursor, definitions, label, line, cst, profile)
               case LineKind.Text | LineKind.Blank =>
                 Opened(readParagraph(cursor, line, definitions, cst, profile), endedOnBlank = false)
             scanner.chargeOutputNodes(NodeCount.one)
@@ -383,7 +404,7 @@ private[markdown] object Parser:
    */
   private def readBlockQuote(
       cursor: ContainerCursor,
-      definitions: scala.collection.mutable.Map[String, LinkDefinition],
+      definitions: DefinitionCollector,
       cst: Maybe[CstCollector],
       profile: MdProfile
   ): Opened =
@@ -406,6 +427,43 @@ private[markdown] object Parser:
     Opened.deferred(Deferred.prose(defs =>
       MdNode.Blockquote(Chunk.from(run.blocks.map(_.resolve(defs))), MdMeta.at(span))
     ))
+
+  /**
+   * Read a footnote definition and everything it holds.
+   *
+   * A container like a list item: its content goes through the same loop the document does, through a cursor that
+   * spends the marker on `opening`, the definition's own line, and four columns on every line after it. The label is
+   * recorded as the definition opens, so prose anywhere in the document can resolve against it once that prose is
+   * parsed.
+   *
+   * A definition that holds nothing still spans its marker, which is what the `max` is for: a run that read no content
+   * reports where it began.
+   */
+  private def readFootnoteDefinition(
+      cursor: ContainerCursor,
+      definitions: DefinitionCollector,
+      label: String,
+      opening: Line,
+      cst: Maybe[CstCollector],
+      profile: MdProfile
+  ): Opened =
+    val scanner = cursor.scanner
+    definitions.recordFootnote(label)
+    val child = cst.map(_ => CstCollector())
+    val inner = cursor.nested(ContainerPrefix.FootnoteDefinition(opening.offset), child)
+    val run   =
+      scanner.requireProgress(BlocksPhase)(scanner.withNesting(parseDeferred(inner, definitions, child, profile)))
+    val span = Span.fromStartEnd(opening.offset, math.max(run.contentEnd, opening.end))
+    for
+      collector <- cst
+      recorded  <- child
+    do collector.record(CstFragment.FootnoteDefinition(label, span, recorded.markers, recorded.fragments))
+    Opened(
+      Present(Deferred.prose(defs =>
+        MdNode.FootnoteDefinition(label, Chunk.from(run.blocks.map(_.resolve(defs))), MdMeta.at(span))
+      )),
+      run.trailingBlank
+    )
 
   /** Whether a line carries a block quote marker: up to three spaces, then `>`. */
   private def isBlockQuoteStart(text: String): Boolean =
@@ -694,7 +752,7 @@ private[markdown] object Parser:
   private def readParagraph(
       cursor: ContainerCursor,
       first: Line,
-      definitions: scala.collection.mutable.Map[String, LinkDefinition],
+      definitions: DefinitionCollector,
       cst: Maybe[CstCollector],
       profile: MdProfile
   ): Maybe[Deferred] =
@@ -723,7 +781,7 @@ private[markdown] object Parser:
         case Absent             => (last = last, setext = Absent, beforeUnderline = Absent, table = Absent)
         case Present(continued) =>
           val line       = continued.line
-          val classified = classify(scanner, line)
+          val classified = classify(scanner, line, profile)
           classified.setext match
             case Present(level) if continued.matchedAll && classified.kind != LineKind.IndentedCode =>
               (last = line, setext = Present(level), beforeUnderline = Present(checkpoint), table = Absent)
@@ -819,16 +877,13 @@ private[markdown] object Parser:
    */
   private def takeDefinitions(
       text: String,
-      definitions: scala.collection.mutable.Map[String, LinkDefinition]
+      definitions: DefinitionCollector
   ): (consumed: Int, taken: List[(start: Int, end: Int)]) =
     val taken                             = List.newBuilder[(start: Int, end: Int)]
     @tailrec def take(consumed: Int): Int =
       linkDefinitionAt(text, consumed) match
         case Present(definition) =>
-          val key = InlineParser.normalizeLabel(definition.label)
-          // First definition wins, which is what the spec says about duplicates.
-          if !definitions.contains(key) then
-            definitions(key) = LinkDefinition(definition.destination, definition.title)
+          definitions.recordLink(definition.label, LinkDefinition(definition.destination, definition.title))
           taken += ((start = definition.start, end = definition.end))
           take(definition.end)
         case Absent => consumed
@@ -901,7 +956,7 @@ private[markdown] object Parser:
    */
   private def readUnorderedList(
       cursor: ContainerCursor,
-      definitions: scala.collection.mutable.Map[String, LinkDefinition],
+      definitions: DefinitionCollector,
       first: BulletMarker,
       markerAt: Int,
       cst: Maybe[CstCollector],
@@ -921,7 +976,7 @@ private[markdown] object Parser:
       items += item
       val soFar  = loose || run.interiorBlank
       val resume = cursor.checkpoint()
-      nextItem(cursor) match
+      nextItem(cursor, profile) match
         case Present((line = line, kind = LineKind.BulletItem(next), blankBefore = blankBefore))
             if next.bullet == marker.bullet =>
           gather(next, line.offset, soFar || run.trailingBlank || blankBefore)
@@ -959,7 +1014,7 @@ private[markdown] object Parser:
    */
   private def readOrderedList(
       cursor: ContainerCursor,
-      definitions: scala.collection.mutable.Map[String, LinkDefinition],
+      definitions: DefinitionCollector,
       first: OrderedMarker,
       markerAt: Int,
       cst: Maybe[CstCollector],
@@ -979,7 +1034,7 @@ private[markdown] object Parser:
       items += item
       val soFar  = loose || run.interiorBlank
       val resume = cursor.checkpoint()
-      nextItem(cursor) match
+      nextItem(cursor, profile) match
         case Present((line = line, kind = LineKind.OrderedItem(next), blankBefore = blankBefore))
             if next.delimiter == marker.delimiter =>
           gather(next, line.offset, soFar || run.trailingBlank || blankBefore)
@@ -1022,13 +1077,16 @@ private[markdown] object Parser:
    * The caller decides whether the line opens an item of *this* list, and puts the cursor back to its own checkpoint if
    * it does not -- the blanks belong to whatever follows the list in that case.
    */
-  private def nextItem(cursor: ContainerCursor): Maybe[(line: Line, kind: LineKind, blankBefore: Boolean)] =
+  private def nextItem(
+      cursor: ContainerCursor,
+      profile: MdProfile
+  ): Maybe[(line: Line, kind: LineKind, blankBefore: Boolean)] =
     @tailrec def skip(blank: Boolean): Maybe[(line: Line, kind: LineKind, blankBefore: Boolean)] =
       val before = cursor.checkpoint()
       cursor.readLine() match
         case Absent        => Absent
         case Present(line) =>
-          val kind = classify(cursor.scanner, line).kind
+          val kind = classify(cursor.scanner, line, profile).kind
           if kind == LineKind.Blank then skip(blank = true)
           else
             cursor.restore(before)
@@ -1044,7 +1102,7 @@ private[markdown] object Parser:
    */
   private def readItem(
       cursor: ContainerCursor,
-      definitions: scala.collection.mutable.Map[String, LinkDefinition],
+      definitions: DefinitionCollector,
       markerAt: Int,
       columns: Int,
       startsEmpty: Boolean,
@@ -1099,7 +1157,7 @@ private[markdown] object Parser:
       if followed then item(read())
       else item(BlockRun(Nil, markerEnd, interiorBlank = false, trailingBlank = false))
 
-  private final case class DeferredItem(resolve: Map[String, LinkDefinition] => MdNode.ListItem)
+  private final case class DeferredItem(resolve: Definitions => MdNode.ListItem)
 
   /** A marker is always these four characters of the paragraph's text: `[`, whitespace or `x`, `]`, and whitespace. */
   private final val TaskMarkerLength = 4

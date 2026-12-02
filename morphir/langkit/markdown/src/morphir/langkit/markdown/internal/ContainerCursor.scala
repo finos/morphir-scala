@@ -46,7 +46,7 @@ private[markdown] final case class ContinuedLine(line: Line, matchedAll: Boolean
  * [[ContainerPrefix.ListItem]] carries where that marker is: reading at that offset consumes the marker, and reading
  * anywhere else consumes the indentation it established. Keying on the offset rather than on "have I read a line yet"
  * is what makes the decision survive a rewind -- the cursor is read and rewound constantly, and a flag would go stale
- * the first time that happened.
+ * the first time that happened. [[ContainerPrefix.FootnoteDefinition]] is the same shape with a fixed indentation.
  */
 private[markdown] enum ContainerPrefix derives CanEqual:
   case BlockQuote
@@ -59,6 +59,16 @@ private[markdown] enum ContainerPrefix derives CanEqual:
    * both.
    */
   case ListItem(markerAt: Int, columns: Int)
+
+  /**
+   * A footnote definition's content, which begins behind the `[^label]:` on the line that carries `markerAt` and four
+   * columns into every line after it.
+   *
+   * All the whitespace behind the marker is spent with it, so the first line never opens as indented code, and how far
+   * the content stood from the marker says nothing about the lines below. That is what keeps this apart from
+   * [[ListItem]], whose marker line sets the indentation for the rest.
+   */
+  case FootnoteDefinition(markerAt: Int)
 
   /**
    * Where this prefix ends in `text`, starting at `from`, or [[kyo.Absent]] when the line does not carry it.
@@ -86,12 +96,30 @@ private[markdown] enum ContainerPrefix derives CanEqual:
           Present(math.min(from + columns, text.length))
         else
           val indented = ContainerPrefix.skipSpaces(text, from, columns)
-          // A blank line carries no indentation and still belongs to the item, which is what lets an item hold two
-          // paragraphs. Whether that makes the list loose is decided by what follows, not here.
-          if indented - from == columns || text.substring(indented).isBlank then Present(indented)
-          else Absent
+          // Whether a blank line makes the list loose is decided by what follows, not here.
+          ContainerPrefix.indentedOrBlank(text, from, indented, columns)
+
+      case FootnoteDefinition(markerAt) =>
+        if absoluteFrom == markerAt then
+          FootnoteMarker.endOf(text, ContainerPrefix.skipSpaces(text, from, 3))
+            .map(end => ContainerPrefix.skipSpaces(text, end, text.length))
+        else
+          val indented = ContainerPrefix.skipSpaces(text, from, ContainerPrefix.FootnoteColumns)
+          ContainerPrefix.indentedOrBlank(text, from, indented, ContainerPrefix.FootnoteColumns)
 
 private[markdown] object ContainerPrefix:
+
+  /** The indentation that keeps a line inside a footnote definition; the definition spends it and no more. */
+  private val FootnoteColumns = 4
+
+  /**
+   * `indented`, when the line carries the whole indentation or nothing but it.
+   *
+   * A blank line carries no indentation and still belongs to the container, which is what lets one hold two paragraphs.
+   */
+  private def indentedOrBlank(text: String, from: Int, indented: Int, columns: Int): Maybe[Int] =
+    if indented - from == columns || text.substring(indented).isBlank then Present(indented) else Absent
+
   @tailrec private[internal] def skipSpaces(text: String, from: Int, remaining: Int): Int =
     if remaining > 0 && from < text.length && text.charAt(from) == ' ' then skipSpaces(text, from + 1, remaining - 1)
     else from
@@ -172,7 +200,7 @@ private[markdown] final class ContainerCursor private (
     else Present(readFresh())
 
   private def readFresh(): ContinuedLine =
-    val raw = lines.lineAt(this)
+    val raw = withFootnoteTabs(lines.lineAt(this))
     if prefixes.isEmpty then ContinuedLine(raw, matchedAll = true)
     else
       @tailrec def consume(remaining: List[ContainerPrefix], cursor: Int): (Int, Boolean) =
@@ -194,6 +222,20 @@ private[markdown] final class ContainerCursor private (
           collector.recordMarker(raw.offset, raw.offset + cut, Tabs.widthOf(raw.view.text, cut) - consumed)
         }
       ContinuedLine(strip(raw, consumed), matchedAll)
+
+  /**
+   * The line, with the tabs behind a footnote marker written as columns when it carries one this cursor is inside.
+   *
+   * [[Tabs]] stops expanding at the first character that is neither indentation nor a marker, and a `[` is prose to it.
+   * It has to be, since only the block parser can say that the profile and the position make `[^label]:` a marker. By
+   * the time a definition is open that has been said, so its own line is expanded again, past the marker.
+   */
+  private def withFootnoteTabs(raw: Line): Line =
+    val opensHere = prefixes.exists {
+      case ContainerPrefix.FootnoteDefinition(markerAt) => markerAt >= raw.offset && markerAt <= raw.end
+      case _                                            => false
+    }
+    if opensHere then raw.copy(text = Tabs.expand(raw.view.text, footnotes = true)) else raw
 
   /** Where the scanner has read to, with the line terminator that got it there discounted. */
   def consumedEnd: Int =
@@ -265,8 +307,12 @@ private[internal] object Tabs:
 
   private val Stop = 4
 
-  /** The line with its structural tabs written as the columns they occupy. */
-  def expand(text: String): String =
+  /**
+   * The line with its structural tabs written as the columns they occupy.
+   *
+   * `footnotes` says whether a `[^label]:` is a marker on this line, which the characters alone do not.
+   */
+  def expand(text: String, footnotes: Boolean = false): String =
     if text.indexOf('\t') < 0 then text
     else
       val out        = StringBuilder()
@@ -289,7 +335,7 @@ private[internal] object Tabs:
           column += 1
           index += 1
         else
-          markerEnd(text, index) match
+          markerEnd(text, index, footnotes) match
             case Present(end) =>
               // `substring`, not `append(text, index, end)`: there is no three-argument `append` on this builder, so
               // that call auto-tuples and appends the tuple's `toString`.
@@ -305,7 +351,7 @@ private[internal] object Tabs:
    * Deliberately narrow. `-`, `*` and `+` are markers only when whitespace follows, and a run of digits only when a `.`
    * or `)` and then whitespace follow, so `1.5\tfoo` is a paragraph whose tab is content and stays a tab.
    */
-  private def markerEnd(text: String, from: Int): Maybe[Int] =
+  private def markerEnd(text: String, from: Int, footnotes: Boolean): Maybe[Int] =
     val char = text.charAt(from)
     if char == '>' then Present(from + 1)
     else if char == '-' || char == '*' || char == '+' then
@@ -317,6 +363,7 @@ private[internal] object Tabs:
         (end + 1 >= text.length || isSpaceOrTab(text.charAt(end + 1)))
       then Present(end + 1)
       else Absent
+    else if footnotes && char == '[' then FootnoteMarker.endOf(text, from)
     else Absent
 
   /** How many columns the first `chars` characters of `source` occupy, tabs advancing to their stops. */
