@@ -1,0 +1,10 @@
+extends: Module
+
+# A host without Node: the Scala.js module kind is Mill's default, NoModule, so an import of `node:fs` does not link. The
+# tests run a check with the reader over memory. This module has no sources of its own and is not published.
+
+object js:
+  extends: [build.MorphirJSModule, build.MorphirKyoCoreMvnDeps]
+  moduleDeps: [build.morphir.knowledge.hosting.js]
+  object test:
+    extends: [ScalaJSTests, build.MorphirJSTestNoSourceMap, millbuild.KyoTestJS, build.MorphirKyoTestMvnDeps]

@@ -41,36 +41,36 @@ otherwise, verify groups 1 and 2 with `./mill morphir.knowledge.okf.{jvm,js,nati
 
 ## 3. Hosting library: the checks (HOST-1, HOST-2, HOST-3, HOST-5)
 
-- [ ] 3.1 Add the module `morphir/knowledge/hosting` for JVM, JS and Native, with `MorphirPublishModule` and a README, and add
+- [x] 3.1 Add the module `morphir/knowledge/hosting` for JVM, JS and Native, with `MorphirPublishModule` and a README, and add
   it to the curated module lists in `build.mill` and to their copy in `SquireTests.scala`. Verify with
   `.claude/skills/squire/squire ci policy`, and with `publishArtifacts` on all three platforms.
-- [ ] 3.2 Add `KnowledgeReader`, `StoreSnapshot`, `HostingException` and the readers over memory and disk, with their layers.
+- [x] 3.2 Add `KnowledgeReader`, `StoreSnapshot`, `HostingException` and the readers over memory and disk, with their layers.
   Verify with a test for each scenario of "Supply readers for memory and disk", "Stay inside the store on disk" and "Fail
   with typed errors", on all three platforms, with the disk tests on Node for Scala.js.
-- [ ] 3.3 Add the loader from a snapshot and the profiles of a plan to a `Knowledge`, with bundle roots, labels, strays,
+- [x] 3.3 Add the loader from a snapshot and the profiles of a plan to a `Knowledge`, with bundle roots, labels, strays,
   assets and mirrored trees. Verify with a test for each scenario of "Find the bundles of a snapshot", and for the
   classification of a mirrored `index.md`.
-- [ ] 3.4 Add `CheckPlan`, `MirrorPolicy`, `CheckResult`, `KnowledgeChecks` and the probe for other paths. Verify with a test
+- [x] 3.4 Add `CheckPlan`, `MirrorPolicy`, `CheckResult`, `KnowledgeChecks` and the probe for other paths. Verify with a test
   for each scenario of "Read only through the host's reader", "Ask the reader about links that leave the bundles", "Check
   with the plan of the host", "Give the documents with the report" and "Hold mirrored trees to the rules of the host". Use a
   reader that records what it is asked.
-- [ ] 3.5 Add `SourceHistory`, with the history that knows nothing and the one over git checkouts. Verify with a test for
+- [x] 3.5 Add `SourceHistory`, with the history that knows nothing and the one over git checkouts. Verify with a test for
   each scenario of "Compare pinned sources with the host's history" and "Stay inside the checkouts", with a scratch
   repository on all three platforms, and with a checkout that is a symbolic link.
-- [ ] 3.6 Link a small Scala.js module without Node modules that checks a knowledge base in memory, run it, and verify the
+- [x] 3.6 Link a small Scala.js module without Node modules that checks a knowledge base in memory, run it, and verify the
   scenario "Browser host" with its output. Run it in CI with the Scala.js tests.
 
 ## 4. Hosting library: the record profile (HOST-4)
 
-- [ ] 4.1 Add `RecordProfile` with the register of decisions, the keys of both registers, every `decision-*` rule,
+- [x] 4.1 Add `RecordProfile` with the register of decisions, the keys of both registers, every `decision-*` rule,
   `superseded-by-id` and `record-prefix-invalid`. Verify with tests for the decision scenarios of "Keep the rules of the
   registers", "Change three rules of the registers" and "Accept only registered id prefixes", and for "Mirrored record with
   the id of an authored one".
-- [ ] 4.2 Add the register of intents and every `intent-*` rule, which includes the new `intent-duplicate-id` and
+- [x] 4.2 Add the register of intents and every `intent-*` rule, which includes the new `intent-duplicate-id` and
   `intent-prefix-unregistered`. Verify with tests for the intent scenarios of the same three requirements.
-- [ ] 4.3 Verify both scenarios of "Offer the register rules as a profile", and that neither register, one or both give no
+- [x] 4.3 Verify both scenarios of "Offer the register rules as a profile", and that neither register, one or both give no
   `profile-conflict` and no `rule-override-refused`.
-- [ ] 4.4 Write the README examples, which a test compiles and runs as `ReadmeTests` does in `okf`, and the `CHANGELOG.md`
+- [x] 4.4 Write the README examples, which a test compiles and runs as `ReadmeTests` does in `okf`, and the `CHANGELOG.md`
   entry. Verify with `./mill --ticker false -i ci.lint`.
 
 **Pull request 3: the tool**
