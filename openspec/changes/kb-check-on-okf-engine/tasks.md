@@ -10,30 +10,30 @@ otherwise, verify groups 1 and 2 with `./mill morphir.knowledge.okf.{jvm,js,nati
 
 ## 1. Library: other paths, texts and duplicate keys (LIB-1, LIB-2, LIB-3)
 
-- [ ] 1.1 Add `OtherPaths`, `Knowledge.withOthers` and `Knowledge.pathOf`, and let `LinkTargets` resolve the other paths to
+- [x] 1.1 Add `OtherPaths`, `Knowledge.withOthers` and `Knowledge.pathOf`, and let `LinkTargets` resolve the other paths to
   `Target.Asset` and `Target.Directory`. Verify with a test for each scenario of "Know other paths of the store" and "Give
   the place of a document in the store", and with a test that a set without other paths gives the same edges as before.
-- [ ] 1.2 Add `RulePlan.profiles`. Verify with a test for "Give the profiles of a plan".
-- [ ] 1.3 Make `Concept.texts(key)` public over `FieldValues.texts`. Verify with a test for each scenario of "Give the
+- [x] 1.2 Add `RulePlan.profiles`. Verify with a test for "Give the profiles of a plan".
+- [x] 1.3 Make `Concept.texts(key)` public over `FieldValues.texts`. Verify with a test for each scenario of "Give the
   text of any frontmatter key as written", on all three platforms.
-- [ ] 1.4 Add `frontmatter-duplicate-key` to `RuleSets.advisory`, with its scaladoc entry. Verify with a test for each
+- [x] 1.4 Add `frontmatter-duplicate-key` to `RuleSets.advisory`, with its scaladoc entry. Verify with a test for each
   scenario of "Report duplicate frontmatter keys", and check that the vendored sample bundles still have no findings.
-- [ ] 1.5 Update the library README (the example list of rules, and the rows "Link to a file outside the bundles" and
+- [x] 1.5 Update the library README (the example list of rules, and the rows "Link to a file outside the bundles" and
   "Duplicate frontmatter keys" of the differences table) and `CHANGELOG.md`, which says that a duplicate key gives one more
   warning. Verify with `ReadmeTests` and `./mill --ticker false -i ci.lint`.
 
 ## 2. Library: registers (REG-1, REG-2, REG-3)
 
-- [ ] 2.1 Add `RecordId`, `StateName`, `Register` with `Register.of`, `BundleRecords` and `Record`, with `records` and
+- [x] 2.1 Add `RecordId`, `StateName`, `Register` with `Register.of`, `BundleRecords` and `Record`, with `records` and
   `duplicates`. Verify with a test for each scenario of "Read the concepts of one type as records", "Take record ids from
   file names", "Read states as written" and "Find records that share an id".
-- [ ] 2.2 Add `IdPrefix`, `Register.prefixesKey`, `RegisteredPrefixes`, `prefixes` and `unregistered`. Verify with a test
+- [x] 2.2 Add `IdPrefix`, `Register.prefixesKey`, `RegisteredPrefixes`, `prefixes` and `unregistered`. Verify with a test
   for each scenario of "Read the registered prefixes of a bundle" and "Find records with an unregistered prefix".
-- [ ] 2.3 Add `RecordReference`, `successor`, `predecessors`, `SupersessionIssue` and `supersessionIssues`. Verify with a
+- [x] 2.3 Add `RecordReference`, `successor`, `predecessors`, `SupersessionIssue` and `supersessionIssues`. Verify with a
   test for each scenario of "Resolve a successor by path or by id", "Resolve a predecessor by id or by name" and "Report
   supersession problems", with the running example of the specification as the fixture, and with two records that share an
   id.
-- [ ] 2.4 Add a README section with an example that `ReadmeTests` runs, rows for the differences from mission-control
+- [x] 2.4 Add a README section with an example that `ReadmeTests` runs, rows for the differences from mission-control
   (paths, one-way problems, prefixes, no transitions), scaladoc for each public type, and a `CHANGELOG.md` entry.
   Verify with `ReadmeTests` and `./mill --ticker false -i ci.lint`.
 

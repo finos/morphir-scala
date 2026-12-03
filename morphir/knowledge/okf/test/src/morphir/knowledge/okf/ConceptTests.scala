@@ -136,3 +136,23 @@ class ConceptTests extends Test[Any]:
         case _ => assert(false)
     }
   }
+
+  "Concept.texts" - {
+    def texts(frontmatter: String, key: String): Chunk[String] =
+      val concept = Fixtures.get(Concept.parse("a.md", Fixtures.concept(frontmatter)))
+      concept.texts(Fixtures.get(FieldKey.parse(key)))
+
+    "gives a text as the author wrote it" in {
+      assert(texts("created: 2026-07-28", "created") == Chunk("2026-07-28"))
+      assert(texts("id: \"007\"", "id") == Chunk("007"))
+      assert(texts("version: 1.0", "version") == Chunk("1.0"))
+      assert(texts("intent: true", "intent") == Chunk("true"))
+      assert(texts("superseded_by: /a.md", "superseded_by") == Chunk("/a.md"))
+    }
+    "gives each text of a list" in
+      assert(texts("supersedes: [0002, 3]", "supersedes") == Chunk("0002", "3"))
+    "gives nothing for an absent key, a null, an empty text and a mapping" in {
+      assert(texts("type: T", "reason").isEmpty)
+      assert(Chunk("reason:", "reason: ~", "reason: \"\"", "reason: {a: b}").forall(texts(_, "reason").isEmpty))
+    }
+  }

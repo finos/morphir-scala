@@ -49,14 +49,17 @@ enum Target derives CanEqual:
   /** A Markdown file of a bundle: a concept, an index, a log, another document, or one that could not be read. */
   case Document(key: DocKey)
 
-  /** Another file that the [[Knowledge]] holds: an asset of a bundle, or a stray. */
+  /** Another file that the [[Knowledge]] knows: an asset of a bundle, a stray, or one of its other paths. */
   case Asset(path: StorePath)
 
-  /** A directory that holds a bundle or a file of one. OKF says that a link to a directory is valid (v0.3 §6.1). */
+  /**
+   * A directory that holds a bundle or a file that the [[Knowledge]] knows, or one of its other paths. OKF says that a
+   * link to a directory is valid (v0.3 §6.1).
+   */
   case Directory(path: StorePath)
 
   /**
-   * Nothing that the [[Knowledge]] holds, so the link is broken. The path is absent when the destination is empty or
+   * Nothing that the [[Knowledge]] knows, so the link is broken. The path is absent when the destination is empty or
    * climbs above the root of the store.
    */
   case Missing(path: Maybe[StorePath])

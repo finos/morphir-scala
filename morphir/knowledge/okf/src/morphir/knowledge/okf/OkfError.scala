@@ -37,19 +37,27 @@ enum OkfError derives CanEqual:
   /** A text that is not a [[FieldKey]]. */
   case InvalidFieldKey(text: String)
 
+  /** A text that is not an [[IdPrefix]]. */
+  case InvalidIdPrefix(text: String)
+
+  /** A [[Register]] whose parts do not agree. */
+  case InvalidRegister(register: String, problem: String)
+
   /** A blank text, which is not a [[PackOrigin]]. */
   case InvalidPackOrigin(text: String)
 
   /** The error as one clause, for a person to read. */
   def show: String =
     this match
-      case InvalidFrontmatter(message, _, _) => message
-      case Markdown(error)                   => error.message
-      case InvalidLabel(text)                => s"`$text` is not a bundle label"
-      case InvalidStorePath(text)            => s"`$text` is above the root of the store"
-      case DuplicateLabel(label)             => s"two bundles have the label `${label.value}`"
-      case NestedRoots(outer, inner)         => s"the bundle `${inner.value}` is inside the bundle `${outer.value}`"
-      case InvalidDepth(steps)               => s"a depth is 1 or more, and $steps is not"
-      case InvalidRuleName(text)             => s"`$text` is not a rule name in kebab case"
-      case InvalidFieldKey(text)             => s"`$text` is not a frontmatter key"
-      case InvalidPackOrigin(text)           => s"`$text` is blank and not the path of a rule pack"
+      case InvalidFrontmatter(message, _, _)  => message
+      case Markdown(error)                    => error.message
+      case InvalidLabel(text)                 => s"`$text` is not a bundle label"
+      case InvalidStorePath(text)             => s"`$text` is above the root of the store"
+      case DuplicateLabel(label)              => s"two bundles have the label `${label.value}`"
+      case NestedRoots(outer, inner)          => s"the bundle `${inner.value}` is inside the bundle `${outer.value}`"
+      case InvalidDepth(steps)                => s"a depth is 1 or more, and $steps is not"
+      case InvalidRuleName(text)              => s"`$text` is not a rule name in kebab case"
+      case InvalidFieldKey(text)              => s"`$text` is not a frontmatter key"
+      case InvalidIdPrefix(text)              => s"`$text` is not a prefix of a record id"
+      case InvalidRegister(register, problem) => s"the register `$register` is not valid: $problem"
+      case InvalidPackOrigin(text)            => s"`$text` is blank and not the path of a rule pack"

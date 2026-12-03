@@ -105,6 +105,45 @@ class KnowledgeTests extends Test[Any]:
     }
   }
 
+  "Knowledge.pathOf" - {
+    "gives the path of a document in the store" in {
+      assert(runningExample.pathOf(key("acme", "/tables/orders.md")) == Present(store("kb/acme/tables/orders.md")))
+      assert(runningExample.pathOf(key("other", "/orders.md")) == Absent)
+    }
+  }
+
+  "Knowledge.withOthers" - {
+    def linked(destination: String, others: OtherPaths): Edge =
+      val all = acme("orders.md" -> concept("type: T", s"[x]($destination)")).withOthers(others)
+      Graph.build(all).edges(0)
+
+    val agents = OtherPaths(files = Set(store("AGENTS.md")))
+
+    "makes a link to a named file an asset that is outside the bundle" in {
+      val edge = linked("../../AGENTS.md", agents)
+      assert(edge.target == Target.Asset(store("AGENTS.md")))
+      assert(edge.escapes && !edge.isBroken)
+    }
+    "makes a link to a named directory, or to one above a named path, a directory" in {
+      val docs = OtherPaths(directories = Set(store("docs/guide")))
+      assert(linked("../../docs/guide/", docs).target == Target.Directory(store("docs/guide")))
+      assert(linked("../../docs", docs).target == Target.Directory(store("docs")))
+      val file = OtherPaths(files = Set(store("docs/a.md")))
+      assert(linked("../../docs", file).target == Target.Directory(store("docs")))
+    }
+    "leaves a link to any other path broken" in {
+      assert(linked("../../MISSING.md", agents).target == Target.Missing(Present(store("MISSING.md"))))
+      assert(linked("../../AGENTS.md", OtherPaths.empty).isBroken)
+    }
+    "adds no document and no stray, and keeps the documents of a bundle" in {
+      val others = OtherPaths(files = Set(store("AGENTS.md"), store("kb/acme/orders.md")))
+      val all    = runningExample.withOthers(others)
+      assert(all.documents == runningExample.documents)
+      assert(all.strays.isEmpty)
+      assert(Graph.build(all).edges == Graph.build(runningExample).edges)
+    }
+  }
+
   "Bundle.contains" - {
     "knows readable documents, unreadable ones and assets" in {
       val bundle = get(

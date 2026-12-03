@@ -2,7 +2,10 @@ package morphir.knowledge.okf
 
 import morphir.knowledge.okf.internal.{BundleRules, ConformanceRules, DocumentRules, LinkRules}
 
-/** The rule sets that the library ships. Their rules have the names and the default severities of mission-control. */
+/**
+ * The rule sets that the library ships. Their rules have the names and the default severities of mission-control, which
+ * has no `frontmatter-duplicate-key`.
+ */
 object RuleSets:
 
   /**
@@ -29,6 +32,8 @@ object RuleSets:
    *     (§5.5).
    *   - `superseded-by-not-deprecated`: `superseded_by` without `status: deprecated` (§5.4).
    *   - `duplicate-title`: an earlier concept of the bundle has the same title, without letter case.
+   *   - `frontmatter-duplicate-key`: a frontmatter mapping has a key more than one time, at any level. The last value
+   *     counts (§4). Every readable document is checked, and not only the concepts.
    *   - `frontmatter-unknown-key` (information): neither OKF nor a profile defines the key, and it does not start with
    *     `x-`.
    *

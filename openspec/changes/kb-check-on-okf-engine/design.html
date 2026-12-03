@@ -241,26 +241,26 @@ differences gets a new text for this row.</p>
 
 /** The records of one register in one bundle. */
 final class BundleRecords:
-  def records: Chunk[Record]
-  def duplicates: Chunk[(RecordId, Chunk[Record])]
+  def records: Chunk[RegisterRecord]
+  def duplicates: Chunk[(RecordId, Chunk[RegisterRecord])]
   def prefixes: RegisteredPrefixes
-  def unregistered: Chunk[Record]
-  def successor(record: Record): Maybe[RecordReference]
-  def predecessors(record: Record): Chunk[RecordReference]
+  def unregistered: Chunk[RegisterRecord]
+  def successor(record: RegisterRecord): Maybe[RecordReference]
+  def predecessors(record: RegisterRecord): Chunk[RecordReference]
   def supersessionIssues: Chunk[SupersessionIssue]
 
-final case class Record(key: DocKey, id: Maybe[RecordId], state: Maybe[String], document: Concept)
+final case class RegisterRecord(key: DocKey, id: Maybe[RecordId], state: Maybe[String], document: Concept)
 
 /** A record that another one names, as written, with what it resolves to. */
 final case class RecordReference(written: String, form: ReferenceForm, target: ReferenceTarget)
 enum ReferenceForm   { case ByPath, ById, ByName }
-enum ReferenceTarget { case Unresolved; case One(record: Record); case Ambiguous(records: Chunk[Record]) }
+enum ReferenceTarget { case Unresolved; case One(record: RegisterRecord); case Ambiguous(records: Chunk[RegisterRecord]) }
 
 enum SupersessionIssue:
-  case MissingSuccessor(record: Record)
-  case UnknownSuccessor(record: Record, reference: RecordReference)
-  case UnknownPredecessor(record: Record, reference: RecordReference)
-  case OneWay(from: Record, to: Record, missing: FieldKey)   // `from` names `to`; `to` does not have `missing`</code></pre>
+  case MissingSuccessor(record: RegisterRecord)
+  case UnknownSuccessor(record: RegisterRecord, reference: RecordReference)
+  case UnknownPredecessor(record: RegisterRecord, reference: RecordReference)
+  case OneWay(from: RegisterRecord, to: RegisterRecord, missing: FieldKey)   // `from` names `to`; `to` does not have `missing`</code></pre>
 <p>All questions about records go to the view of one register in one bundle, so a caller cannot mix the records of two
 bundles. <code>includes</code> leaves out concepts that are not records of this repository, such as mirrored ones
 (<a href="#kb-3">KB-3</a>). <code>RecordId</code>, <code>IdPrefix</code> and <code>StateName</code> have safe constructors,

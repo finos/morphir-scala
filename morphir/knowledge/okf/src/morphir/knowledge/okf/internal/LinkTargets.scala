@@ -8,12 +8,14 @@ import morphir.knowledge.okf.{
 /** Resolves the destinations of links against everything that a [[Knowledge]] holds. */
 private[okf] final class LinkTargets(knowledge: Knowledge):
 
-  private val strays: Set[StorePath] = knowledge.strays.toSet
+  /** The files that belong to no bundle. */
+  private val unplaced: Set[StorePath] = knowledge.strays.toSet ++ knowledge.others.files
 
   private val directories: Set[StorePath] =
     val roots = knowledge.bundles.map(_.root)
     val files = knowledge.bundles.flatMap(placed => placed.bundle.paths.flatMap(placed.root.resolve(_).toChunk))
-    (roots ++ (roots ++ files ++ knowledge.strays).flatMap(_.ancestors)).toSet
+    val named = roots ++ Chunk.from(knowledge.others.directories)
+    (named ++ (named ++ files ++ Chunk.from(unplaced)).flatMap(_.ancestors)).toSet
 
   def resolve(from: Placed, document: Concept, link: Link): LinkTargets.Resolved =
     link.kind match
@@ -41,7 +43,7 @@ private[okf] final class LinkTargets(knowledge: Knowledge):
       else Absent
     }
     inBundle.orElse {
-      if strays.contains(path) then Present(Target.Asset(path))
+      if unplaced.contains(path) then Present(Target.Asset(path))
       else if directories.contains(path) then Present(Target.Directory(path))
       else Absent
     }

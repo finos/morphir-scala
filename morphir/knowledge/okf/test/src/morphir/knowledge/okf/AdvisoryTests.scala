@@ -24,7 +24,7 @@ class AdvisoryTests extends Test[Any]:
     found(Maybe.fromOption(RuleSets.advisory.rules.find(_.name == rule(name)))).severity
 
   "RuleSets.advisory" - {
-    "has the rules and the default severities of mission-control" in {
+    "has the rules and the default severities of mission-control, and one for duplicate keys" in {
       val info = Set("frontmatter-unknown-key", "okf-version-unknown")
       assert(
         RuleSets.advisory.rules.map(rule => (rule.name.value, rule.severity)) == Chunk(
@@ -36,6 +36,7 @@ class AdvisoryTests extends Test[Any]:
           "stale-after-malformed",
           "superseded-by-not-deprecated",
           "duplicate-title",
+          "frontmatter-duplicate-key",
           "frontmatter-unknown-key",
           "link-broken",
           "link-escapes-bundle",
@@ -215,6 +216,40 @@ class AdvisoryTests extends Test[Any]:
       )
       assert(validate(all).ofRule(rule("duplicate-title")).isEmpty)
     }
+  }
+
+  "frontmatter-duplicate-key" - {
+    val sources = "sources:\n  - resource: https://a.example\n    resource: https://b.example\n"
+    "reports a key that is there twice, on the line whose value counts" in {
+      val files = Seq("a.md" -> concept("type: T\ntitle: A\nstatus: draft\ntitle: B"))
+      assert(
+        check("frontmatter-duplicate-key")(files*) == List(
+          ("/a.md", Present(5), "the key `title` is there more than one time, and only the last value counts")
+        )
+      )
+      assert(acme(files*).concepts.map((_, concept) => concept.frontmatter.title) == Chunk(Present("B")))
+    }
+    "reports a key that is there three times once" in
+      assert(check("frontmatter-duplicate-key")("a.md" -> concept("type: T\nx: 1\nx: 2\nx: 3")).length == 1)
+    "reports a key in an entry of a list" in
+      assert(
+        check("frontmatter-duplicate-key")("a.md" -> concept(s"type: T\n$sources")) == List(
+          (
+            "/a.md",
+            Present(3),
+            "the key `resource` is there more than one time in `sources`, and only the last value counts"
+          )
+        )
+      )
+    "accepts one key in two entries, and a mapping that an alias repeats" in {
+      val entries = "type: T\nsources:\n  - resource: https://a.example\n  - resource: https://b.example"
+      val aliases = "type: T\nx: &x {a: 1}\ny: *x\nz: *x"
+      assert(check("frontmatter-duplicate-key")("a.md" -> concept(entries), "b.md" -> concept(aliases)).isEmpty)
+    }
+    "reports an index too" in
+      assert(
+        paths("frontmatter-duplicate-key")("index.md" -> "---\ntitle: A\ntitle: B\n---\n") == List("/index.md")
+      )
   }
 
   "frontmatter-unknown-key" - {

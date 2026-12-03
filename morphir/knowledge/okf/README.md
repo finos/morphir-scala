@@ -60,6 +60,9 @@ val report: Result[OkfError, Report < Sync] =
 
 `Knowledge` gives each bundle a label and a root directory in one store, so that a link such as
 `../shared/glossary.md` resolves to a document of another bundle. A `DocKey` is a label and a path that starts with `/`.
+`Knowledge.withOthers` names files and directories of the store that are in no bundle, such as `AGENTS.md`. A link to one
+of them is not broken. `Knowledge.pathOf` gives the place of a document in the store.
+
 `Graph.build(knowledge)` gives the links: `outbound`, `backlinks`, `broken`, `brokenLinksTo`, `orphans`, `related` and
 `supersession`.
 
@@ -195,7 +198,8 @@ def layered(packText: String): Result[OkfError, RulePlan] =
 //   warn rule-override-refused the command line cannot turn off `unique-decision-titles`: the configuration does not mark it as overridable
 ```
 
-Pass the plan to `Okf.validate` in place of the rule sets, the configuration and the profiles.
+Pass the plan to `Okf.validate` in place of the rule sets, the configuration and the profiles. `RulePlan.profiles` gives
+the profiles of all layers, for `Bundle.load` and `Graph.build`.
 
 - The policy root can change every rule, without a finding.
 - A layer below it can add rules and raise a severity. It can lower a severity or turn a rule off only when the rule is
@@ -211,6 +215,46 @@ Pass the plan to `Okf.validate` in place of the rule sets, the configuration and
 `RulePlan.forBundle` lists the rules of a bundle, each with its severity, the layer that set it, the layer that defines
 the rule, and what replaced it or turned it off.
 
+### Registers
+
+A `Register` reads the concepts of one type as records with an id and a state, such as decision records. It gives facts,
+and a profile can make findings from them:
+
+```scala
+val adr = Map(
+  "index.md" -> "---\nokf_version: \"0.3\"\nrecord_prefixes: {UI: Screens}\n---\n\n# Decisions\n",
+  "0001-use-csv.md" -> "---\ntype: Decision Record\nstate: Superseded\nsuperseded_by: /0002-use-yaml.md\n---\n",
+  "0002-use-yaml.md" -> "---\ntype: Decision Record\nstate: Accepted\n---\n",
+  "UI-0001-local-host.md" -> "---\ntype: Decision Record\nstate: Accepted\n---\n"
+)
+
+val records: Result[OkfError, BundleRecords] =
+  for
+    register <- Register.of(
+      name = "decisions",
+      conceptType = "Decision Record",
+      states = Chunk("Proposed", "Accepted", "Superseded"),
+      supersededStates = Chunk("Superseded"),
+      supersedesKey = Present("supersedes"),
+      prefixesKey = Present("record_prefixes")
+    )
+    bundle <- Bundle.parse("adr", adr)
+    label  <- BundleLabel.parse("adr")
+  yield register.in(Placed(label, StorePath.root, bundle))
+
+// records.map(_.records.map(_.show))      Chunk("0001", "0002", "UI-0001")
+// records.map(_.supersessionIssues)       0001 names 0002 in superseded_by, and 0002 does not have it in supersedes
+```
+
+- The id is at the start of the file name: a number, or a prefix in upper case and a number. The words after it are not a
+  part of the id.
+- The register can name a key of the root index that registers the prefixes of the bundle. `unregistered` lists the
+  records with another prefix.
+- `successor` reads `superseded_by`, which is a path or a complete id. `predecessors` reads the key that the register
+  names, where an entry is an id or a file name without `.md`. Both say what was written, and whether it names no record,
+  one record or several.
+- All answers are about one register in one bundle. `Register.in` can leave out concepts.
+
 ### Differences from mission-control
 
 The model, the rule names and the default severities are those of `pkgs/okf` in
@@ -224,9 +268,13 @@ The model, the rule names and the default severities are those of `pkgs/okf` in
 | Rule sets | v0.2 and v0.3 conformance, and advisory rules for trust, computations and references | v0.3 conformance, and advisory rules for the fields that the library models | The other names stay reserved for the same meaning. `superseded_by` to a missing file has no rule here. `Graph.supersession` reports it. |
 | Index structure (§8) | conformance does not check it | conformance does not check it | This is a known gap in both: OKF §11.1 asks an index to agree with §8, and a root index with only prose passes. |
 | Link to a directory | broken | valid, `Target.Directory` | OKF §6.1 says that it is valid, and the example of §8 has one. |
-| Link to a file outside the bundles | a resolver of the caller can know it | broken, unless it is a stray of the `Knowledge` | The library does no I/O, and has no resolver yet. |
+| Link to a file outside the bundles | a resolver of the caller can know it | the caller names the paths that exist, with `Knowledge.withOthers` | A rule must not do I/O. |
 | Document with invalid frontmatter | the other rules also see it | only `frontmatter-invalid` reports it, and links to it are not broken | Its body is not available. |
-| Duplicate frontmatter keys | `frontmatter-invalid` | the last value counts | OKF §4 lets a consumer choose. |
+| Duplicate frontmatter keys | `frontmatter-invalid` | the last value counts, and the advisory rule `frontmatter-duplicate-key` reports the key | OKF §4 lets a consumer choose, and the other rules can still read the document. |
+| `superseded_by` in a register | a record id | a path, or a record id | OKF §5.4 says that it is a path. |
+| One-way supersession in a register | not a problem | `SupersessionIssue.OneWay`, when the register has a key for predecessors | A reader of the old record must find the new one. |
+| Record ids | a number, or a frontmatter key | a number, also with a prefix that the bundle registers | A prefix says what a record is about, and each prefix counts on its own. |
+| Transitions, reference fields and templates of a register | part of a register | not here | This library only reads. |
 | Frontmatter without a closing `---` | `frontmatter-invalid` | `markdown-not-concept` | The Markdown parser sees no frontmatter block. |
 | Keys without a value | can be unknown keys | never unknown keys | They are the same as absent keys (§11.2). |
 | Index entries | one line of source | the whole list item, compared without markup | A description can continue on the next line. |

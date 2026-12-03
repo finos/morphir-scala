@@ -54,6 +54,19 @@ class RulePlanTests extends Test[Any]:
   private def planned(plan: RulePlan, name: String, bundle: BundleLabel = design): PlannedRule =
     found(plan.forBundle(bundle).rule(rule(name)))
 
+  "a plan" - {
+    "gives the profiles of all its layers" in {
+      def profile(text: String): RuleSource = RuleSource.FromProfile(new Profile:
+        def name = text)
+      val plan = RulePlan.merge(
+        Chunk.empty,
+        PolicyLayer(sources = Chunk(profile("a"))),
+        Chunk(forDesign(profile("b"), source("rules/c.yaml", "pack: c\nrules: []\n")))
+      )
+      assert(plan.profiles.map(_.name) == Chunk("a", "b", "c"))
+    }
+  }
+
   "a layer below the policy root" - {
     "can raise a severity, in its own bundle only" in {
       val titles = PolicyLayer(sources = Chunk(uniqueTitles))

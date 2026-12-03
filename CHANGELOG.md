@@ -28,6 +28,14 @@ a release.
   A pack runs as a `Profile`. `RulePlan.merge` combines a policy root, bundle layers and the command line, where a lower
   layer can only make the rules stricter unless the policy root allows more. `PackTest.compare` compares the test cases
   of a pack with a fixture run. A parity suite runs the 34 rule-pack tests of mission-control.
+- `morphir-knowledge-okf` reads the concepts of one type as the records of a `Register`, such as decision records: ids,
+  states, duplicate ids, successors and predecessors. An id can have a prefix, such as `UI-0002`, that the root index of
+  the bundle registers.
+- `morphir-knowledge-okf` can know paths of the store that are in no bundle (`Knowledge.withOthers`), so a link to them is
+  not broken. `Knowledge.pathOf` gives the place of a document in the store, `RulePlan.profiles` gives the profiles of a
+  plan, and `Concept.texts` gives the text of any frontmatter key as written.
+- The advisory rules of `morphir-knowledge-okf` have a new warning, `frontmatter-duplicate-key`. A document with a key
+  that is there twice gives one more finding than before.
 
 ### Changed
 - **Breaking (source):** `Compiler` in `morphir-langkit-markdown` has three new abstract methods, `footnoteReference`,
