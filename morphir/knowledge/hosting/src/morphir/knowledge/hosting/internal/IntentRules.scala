@@ -185,9 +185,8 @@ private[hosting] object IntentRules:
 
     /** Why the reference names no concept. */
     def problemIn(knowledge: Knowledge): Maybe[String] =
-      val found = knowledge.bundles.filter(placed =>
-        placed.label.value == bundle || placed.label.value.split('/').last == bundle
-      ).headMaybe
+      val complete = knowledge.bundles.filter(_.label.value == bundle).headMaybe
+      val found    = complete.orElse(knowledge.bundles.filter(_.label.value.split('/').last == bundle).headMaybe)
       found match
         case Absent =>
           Present(s"there is no bundle `$bundle`; there is ${knowledge.bundles.map(_.label.value).mkString(", ")}")

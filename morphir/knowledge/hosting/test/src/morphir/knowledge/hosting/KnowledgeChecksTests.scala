@@ -153,6 +153,10 @@ class KnowledgeChecksTests extends Test[Any]:
         assert(found(result, "frontmatter") == List("kb/bundles/acme/index.md frontmatter-invalid"))
         assert(result.knowledge.strays.isEmpty)
       }
+    "are found when their version has no valid value" in
+      Kyo.foreach(Chunk("[\"0.3\"]", "[0.2, 0.3]", "{a: b}", "", "~"))(version =>
+        labels("acme/index.md" -> s"---\nokf_version: $version\ntitle: Acme\n---\n")
+      ).map(found => assert(found == found.map(_ => List("acme kb/bundles/acme"))))
     "do not have the other Markdown files, which are strays, except a README.md" in
       check(memory(changed("notes.md" -> "# Notes\n", "README.md" -> "# Read me\n", "plain/index.md" -> "# x\n")))
         .map(result =>

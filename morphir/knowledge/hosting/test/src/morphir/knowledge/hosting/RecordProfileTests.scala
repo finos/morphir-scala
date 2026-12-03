@@ -274,6 +274,15 @@ class RecordProfileTests extends Test[Any]:
         "work/0001-a.md"     -> intent("kind: feature", "state: Released", "capability: lib:/cap.md"),
         "work/0002-b.md"     -> intent("kind: feature", "state: Released", "capability: group/lib:/cap.md")
       ).map(found => assert(found.isEmpty))
+    "names the bundle with the complete label before one with that last part" in
+      intents(
+        "group/lib/index.md" -> index(),
+        "group/lib/one.md"   -> note("One"),
+        "lib/index.md"       -> index(),
+        "lib/two.md"         -> note("Two"),
+        "work/0001-a.md"     -> intent("kind: feature", "state: Released", "capability: lib:/one.md"),
+        "work/0002-b.md"     -> intent("kind: feature", "state: Released", "capability: lib:/two.md")
+      ).map(found => assert(found == List("work/0001-a.md intent-capability-unresolved")))
     "that is cancelled or superseded says why, or by what" in
       intents(
         "work/0001-a.md" -> intent("kind: bug", "state: Cancelled"),

@@ -57,7 +57,9 @@ private[hosting] object KnowledgeLoader:
 
   private def declaresBundle(index: String): Boolean =
     Concept.parse("index.md", index) match
-      case Result.Success(document) => document.frontmatter.okfVersion.isDefined
+      // The key is enough. A version without a valid value is a problem of the bundle, and not a reason to ignore it.
+      case Result.Success(document) =>
+        document.frontmatter.okfVersion.isDefined || document.lineOfKey("okf_version").isDefined
       // Without this, one error in the YAML of an index would make a stray of every file of its bundle.
       case _ => index.linesIterator.exists(_.startsWith("okf_version:"))
 
