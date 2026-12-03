@@ -246,12 +246,11 @@ class AdvisoryTests extends Test[Any]:
       val aliases = "type: T\nx: &x {a: 1}\ny: *x\nz: *x"
       assert(check("frontmatter-duplicate-key")("a.md" -> concept(entries), "b.md" -> concept(aliases)).isEmpty)
     }
-    "reads a key that is an alias" in
-      assert(
-        check("frontmatter-duplicate-key")("a.md" -> concept("type: T\nx: &k title\ntitle: A\n*k : B"))
-          .map((_, _, message) => message) ==
-          List("the key `title` is there more than one time, and only the last value counts")
-      )
+    "accepts an alias as a key, which the YAML parser reads as a text of its own" in {
+      val files = Seq("a.md" -> concept("type: T\nx: &k title\ntitle: A\n*k : B"))
+      assert(check("frontmatter-duplicate-key")(files*).isEmpty)
+      assert(acme(files*).concepts.map((_, concept) => concept.frontmatter.title) == Chunk(Present("A")))
+    }
     "reports an index too" in
       assert(
         paths("frontmatter-duplicate-key")("index.md" -> "---\ntitle: A\ntitle: B\n---\n") == List("/index.md")
