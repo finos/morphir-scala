@@ -46,6 +46,11 @@ a release.
   `footnoteItem` and `footnotes`. Add them to each `Compiler` that you wrote. `MdNode.FlowContent` now includes
   `FootnoteDefinition`, and `MdNode.PhrasingContent` includes `FootnoteReference`. Add a case to each exhaustive match
   over these types, over `MdNode`, or over `MdCstNode`.
+- The `kb` command is a module of the main build, `tools.kb`, and its launcher stays at `.claude/skills/kb/kb`. `kb check`
+  and `kb intent check` run the rules of `morphir-knowledge-okf` and `morphir-knowledge-hosting`. The rule names, the JSON
+  fields and the exit codes stay, and some messages and lines change. `kb check` also reports the advisory rules that it did
+  not have, such as `citation-unresolved` and `log-undated-section`. `kb intent check` warns about two intents with one id.
+  A relative path in `--out`, `--refs`, `--kb` or `--db` now starts at the root of the repository.
 - The OpenSpec tasks use the pinned `mission-control-tools` 0.1.1 binary instead of the copied MoonBit script.
   The repository no longer installs MoonBit, and `mise run openspec:test` is removed; use `mise run openspec:verify`.
 - `mission-control-tools` moves from 0.1.1 to 0.1.3, which accepts OpenSpec 2.2 in `openspec:setup`. OpenSpec stays

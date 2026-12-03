@@ -210,7 +210,10 @@ object KbScaffold:
             val body       = lines.slice(headIdx + 1, nextHead)
             val lastBullet = body.lastIndexWhere(l => l.trim.startsWith("*") || l.trim.startsWith("-"))
             // With no bullets yet, land at the end of the section so the blank line after the heading survives.
-            val at = if lastBullet < 0 then nextHead else headIdx + 1 + lastBullet + 1
+            // A bullet can continue on the next lines, which are indented.
+            val more =
+              body.drop(lastBullet + 1).takeWhile(l => l.trim.nonEmpty && l.head.isWhitespace).length
+            val at = if lastBullet < 0 then nextHead else headIdx + 1 + lastBullet + 1 + more
             lines.take(at) ++ Vector(entry) ++ lines.drop(at)
         index.write(updated.mkString("\n").stripTrailing() + "\n")
       }

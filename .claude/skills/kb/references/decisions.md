@@ -29,6 +29,20 @@ configuration. In this repository they sit in
 Ids come from the filename prefix — `0004-bridge-nothing.md` is decision `0004` — so the id and the file can never
 disagree. **Ids are unique per bundle, not globally**; two bundles may each start at 0001.
 
+### Prefixes
+
+An id can have a prefix for its area, as in `UI-0002-local-web-host.md`. The id is then `UI-0002`, and each prefix counts on
+its own, so `UI-0002` and `0002` are two records. The words after the id are for the reader. The root index of the bundle
+registers each prefix with a text that says what it is for, for decisions and intents alike:
+
+```yaml
+record_prefixes:
+  UI: Screens, components and their hosts
+```
+
+The check commands accept a registered prefix and report any other one. **Do not register one yet.** The other commands,
+such as `kb decision show` and `kb index`, still read an id from leading digits only, so they would not find the record.
+
 ## Frontmatter
 
 ```yaml
@@ -55,8 +69,8 @@ supersession: a record with `superseded_by` must have `status: deprecated`, beca
 from the record's own directory without one. A bare id such as `"0009"` is accepted for one release, with a
 `superseded-by-id` warning that gives the path to write.
 
-`supersedes` stays a list of ids, because OKF does not define it. It accepts `4`, `0004` or `0004-some-slug`, which all
-normalize to `0004`.
+`supersedes` stays a list of ids, because OKF does not define it. It accepts `4`, `0004` or the complete file name without
+`.md`, such as `0004-some-slug`. With other words than those of the file, the entry names nothing.
 
 ## Commands
 
@@ -123,8 +137,10 @@ Run as part of `kb check`. See [checks.md](./checks.md) for the full catalogue.
 
 | Check | Severity | Means |
 | ----- | -------- | ----- |
-| `decision-no-id` | error | Filename does not start with a numeric id |
+| `decision-no-id` | error | Filename does not start with an id |
 | `decision-duplicate-id` | error | Two records in one bundle share an id |
+| `decision-prefix-unregistered` | error | The root index does not register the prefix of the id |
+| `record-prefix-invalid` | error | An entry of `record_prefixes` is not a prefix with a text |
 | `decision-state-unknown` | error | `state` missing or not one of the four |
 | `decision-superseded-no-successor` | error | `state: Superseded` with no `superseded_by` |
 | `decision-superseded-unknown` | error | `superseded_by` names no record in the bundle |
@@ -134,6 +150,8 @@ Run as part of `kb check`. See [checks.md](./checks.md) for the full catalogue.
 | `decision-decided-missing` | warn | No valid `decided` date |
 | `superseded-by-id` | warn | `superseded_by` is a bare id instead of a path |
 | `decision-supersede-not-mutual` | warn | A supersedes B, but B does not name A in `superseded_by` — or B names A in `superseded_by` and A does not list B in `supersedes` |
+
+The last one applies in any state of the record.
 
 None of them run on a **mirrored** record. An ADR imported from an upstream repository keeps upstream's conventions —
 `ADR-0001-…` for a filename, status and date in the body — and holding it to this register's schema would report four

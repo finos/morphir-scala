@@ -352,20 +352,28 @@ object KbCli:
       addMissing: Boolean,
       section: String,
       dbOpt: Option[String]
-  ): Unit < (Sync & Abort[Throwable]) =
+  ): Unit < (Async & Abort[Throwable]) =
     for
       root <- resolveKb(kbOpt)
       kb   <- KbStore.load(root)
       md   <-
-        if !markdown then (Seq.empty[RefreshAction]: Seq[RefreshAction] < (Sync & Abort[Throwable]))
+        if !markdown then (Seq.empty[RefreshAction]: Seq[RefreshAction] < (Async & Abort[Throwable]))
         else KbRefresh.refreshMarkdown(kb, addMissing, section, dryRun)
       // Reload after rewriting the markdown so the database is built from what is now on disk.
-      reloaded  <- if md.isEmpty || dryRun then (kb: Kb < (Sync & Abort[Throwable])) else KbStore.load(root)
+      reloaded  <- if md.isEmpty || dryRun then (kb: Kb < (Async & Abort[Throwable])) else KbStore.load(root)
       dbActions <-
-        if !database then (Seq.empty[RefreshAction]: Seq[RefreshAction] < (Sync & Abort[Throwable]))
+        if !database then (Seq.empty[RefreshAction]: Seq[RefreshAction] < (Async & Abort[Throwable]))
         else KbRefresh.refreshDb(reloaded, dbPath(dbOpt, root), force, dryRun)
       _ <- Console.print(KbRefresh.render(md ++ dbActions, dryRun, json))
     yield ()
+
+  val NoIntentBundle: String =
+    "no intent bundle — no bundle index declares `intent: true`. Run `kb intent init` to scaffold one."
+
+  /** Ends the process with a failure when there is an error or, in strict mode, a warning. */
+  def exitOn(findings: Seq[Finding], strict: Boolean): Unit < Sync =
+    val fails = findings.exists(f => f.severity == Severity.Error || (strict && f.severity == Severity.Warn))
+    if fails then Sync.defer(java.lang.System.exit(1)) else ()
 
   /** Loads the kb and locates the intent bundle, failing with guidance when there is none. */
   def withIntent[A](kbOpt: Option[String])(f: (
@@ -378,9 +386,7 @@ object KbCli:
       out  <- KbIntent.findBundle(kb) match
         case Some(b) => f(kb, b)
         case None    =>
-          Abort.fail(RuntimeException(
-            "no intent bundle — no bundle index declares `intent: true`. Run `kb intent init` to scaffold one."
-          ))
+          Abort.fail(RuntimeException(NoIntentBundle))
     yield out
 
   /** Record ids read better as positionals (`kb intent start 0007`, `kb decision show 0004`) than as `--id`. */
@@ -714,14 +720,10 @@ object KbApp extends CommandsEntryPoint:
             else Path.runReadOnly(refsCandidate.exists)
           core <- KbCheck.run(kb, Option.when(refsPresent)(refsCandidate), now, o.allowDangling)
           sync <- KbCli.allSyncFindings(kb, refsCandidate, refsPresent)
-          findings = (core ++ sync).sortBy(f => (f.severity.ordinal, f.path, f.line.getOrElse(0)))
+          findings = KbCheck.sorted(core ++ sync)
           text     = if o.common.json then KbCheck.renderJson(findings) else KbCheck.renderText(findings, o.verbose)
           _ <- KbCli.emit(text, o.out)
-          errs  = findings.count(_.severity == Severity.Error)
-          warns = findings.count(_.severity == Severity.Warn)
-          _ <-
-            if errs > 0 || (o.strict && warns > 0) then Sync.defer(java.lang.System.exit(1))
-            else ((): Unit < (Sync & Abort[Throwable]))
+          _ <- KbCli.exitOn(findings, o.strict)
         yield ()
       program
     }
@@ -846,16 +848,20 @@ object KbApp extends CommandsEntryPoint:
     override def name  = "intent check"
     override def names = List(List("intent", "check"))
     run { (o: IntentCheckOpts) =>
-      KbCli.withIntent(o.common.kb) { (kb, b) =>
-        val findings = KbIntent.check(kb, b, KbCli.today(o.date))
-        val text  = if o.common.json then KbCheck.renderJson(findings) else KbCheck.renderText(findings, verbose = true)
-        val errs  = findings.count(_.severity == Severity.Error)
-        val warns = findings.count(_.severity == Severity.Warn)
-        Console.print(text).andThen(
-          if errs > 0 || (o.strict && warns > 0) then Sync.defer(java.lang.System.exit(1))
-          else ((): Unit < (Sync & Abort[Throwable]))
-        )
-      }
+      val program: Unit < (Async & Abort[Throwable]) =
+        for
+          now      <- KbCli.now(None, o.date)
+          root     <- KbCli.resolveKb(o.common.kb)
+          kb       <- KbStore.load(root)
+          found    <- KbCheck.intents(kb, now)
+          findings <- found match
+            case Some(findings) => findings: Seq[Finding] < (Async & Abort[Throwable])
+            case None           => Abort.fail(RuntimeException(KbCli.NoIntentBundle))
+          text = if o.common.json then KbCheck.renderJson(findings) else KbCheck.renderText(findings, verbose = true)
+          _ <- Console.print(text)
+          _ <- KbCli.exitOn(findings, o.strict)
+        yield ()
+      program
     }
 
   object IntentRefineCmd extends KyoCommand[IntentMoveOpts]:

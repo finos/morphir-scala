@@ -1,6 +1,7 @@
 # `kb` Command Reference
 
-All commands take `--kb <path>` (auto-detected by walking up from the skill directory) and `--json`.
+All commands take `--kb <path>` (the `kb/` directory of the repository by default) and `--json`. The launcher works from
+any directory. A relative path in an option, such as `--out` or `--refs`, starts at the root of the repository.
 
 `--json` writes structured output on stdout; Mill's progress goes to stderr. Pipe freely:
 

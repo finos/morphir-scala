@@ -21,6 +21,48 @@ object KbFixtures:
   def scratch(label: String): Path < (Sync & Abort[Throwable]) =
     Sync.defer(Path(java.nio.file.Files.createTempDirectory(s"kb-test-$label-").toAbsolutePath.toString))
 
+  /** What `kb intent check` finds, in a knowledge base that has an intent bundle. */
+  def intentFindings(kb: Kb): Seq[Finding] < (Async & Abort[Throwable]) =
+    KbCheck.intents(kb, now).map(_.getOrElse(throw IllegalStateException("no intent bundle")))
+
+  /** What `kb check` finds in the decision records. */
+  def registerFindings(kb: Kb): Seq[Finding] < (Async & Abort[Throwable]) =
+    KbCheck.run(kb, None, now).map(
+      _.filter(f => f.check.startsWith("decision-") || f.check.startsWith("superseded-by-"))
+    )
+
+  /** What `kb check` finds in one bundle `demo` with these files, next to the files that the scaffolder writes. */
+  def findingsFor(files: (String, String)*): Seq[Finding] < (Async & Abort[Throwable]) =
+    withFiles(files*).map(KbCheck.run(_, None, now))
+
+  def withFiles(files: (String, String)*): Kb < (Sync & Abort[Throwable]) =
+    withStore(files.map((path, text) => (s"kb/bundles/demo/$path", text))*)(kb => kb)
+
+  /** A repository with a bundle `demo` and these files, by their path from its root. */
+  def withStore[A, S](files: (String, String)*)(use: Kb => A < S): A < (S & Sync & Abort[Throwable]) =
+    val loaded = Path.run {
+      for
+        kbRoot <- fixture(withIntent = false)
+        store = Path(kbRoot.parts.dropRight(1)*)
+        _  <- Kyo.foreachDiscard(Chunk.from(files))((path, text) => directory(store, path).write(text))
+        kb <- KbStore.load(kbRoot)
+      yield kb
+    }
+    loaded.map(use)
+
+  /** The file or the directory at a path with `/` between its segments. */
+  def directory(root: Path, path: String): Path = path.split('/').foldLeft(root)(_ / _)
+
+  /** Starts the real command in a subprocess on this classpath. It gives the exit code and the combined output. */
+  def command(kbRoot: Path, args: String*): (Int, String) < Sync =
+    Sync.defer {
+      val launcher = java.nio.file.Path.of(sys.props("java.home"), "bin", "java").toString
+      val command  = Seq(launcher, "-cp", sys.props("java.class.path"), "KbApp") ++ args ++ Seq("--kb", kbRoot.toString)
+      val process  = ProcessBuilder(command*).redirectErrorStream(true).start()
+      val output   = String(process.getInputStream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)
+      (process.waitFor(), output)
+    }
+
   /** A minimal knowledge base: one ordinary bundle, optionally an intent bundle alongside it. */
   def fixture(withIntent: Boolean): Path < (Sync & Abort[Throwable]) =
     for
@@ -386,9 +428,9 @@ class KbIntentSpec extends Test[Any]:
         b = KbIntent.findBundle(kb).get
       yield (kb, b, KbIntent.find(b, "0001").get)
 
-    def supersessionFindings(extra: (String, String)*): Seq[Finding] < (Sync & Abort[Throwable]) =
-      oldAndNew(extra*).map((kb, b, _) =>
-        KbIntent.check(kb, b, today).filter(f => f.check.contains("supersede")).filter(_.path.contains("0001-old"))
+    def supersessionFindings(extra: (String, String)*): Seq[Finding] < (Async & Abort[Throwable]) =
+      oldAndNew(extra*).map((kb, _, _) =>
+        intentFindings(kb).map(_.filter(f => f.check.contains("supersede") && f.path.contains("0001-old")))
       )
 
     "writes the successor's path and status: deprecated" in
@@ -403,12 +445,12 @@ class KbIntentSpec extends Test[Any]:
             KbIntentEdit.Transition(IntentState.Superseded, supersededBy = Some("0002")),
             today
           )
-          text <- i.doc.file.read
-          kb   <- KbStore.load(kb0.root)
+          text     <- i.doc.file.read
+          kb       <- KbStore.load(kb0.root)
+          findings <- intentFindings(kb)
         yield
           assert(res.isRight, s"got $res")
           assert(text.contains("\nstatus: deprecated\n") && text.contains("\nsuperseded_by: /0002-new.md\n"), text)
-          val findings = KbIntent.check(kb, KbIntent.findBundle(kb).get, today)
           assert(!findings.exists(_.severity == Severity.Error), s"got ${findings.map(_.check)}")
       }
     "takes both keys away again when the intent is revived" in
@@ -462,7 +504,7 @@ class KbIntentSpec extends Test[Any]:
           found.map(f => f.check -> f.severity) == Seq("superseded-by-not-deprecated" -> Severity.Error),
           s"got $found"
         )
-        assert(found.head.message.contains("OKF consumers read `superseded_by` only with `status: deprecated`"))
+        assert(found.head.message.contains("`superseded_by` has a meaning only with `status: deprecated`"))
       }
     }
     "rejects a path that names no intent" in
@@ -496,7 +538,8 @@ class KbIntentSpec extends Test[Any]:
           _            <- (b0.root / "0010-ten.md").write("---\ntype: Intent\ntitle: Ten\n---\n")
           _            <- (b0.root / "0008-eight.md").write("---\ntype: Intent\ntitle: Eight\n---\n")
           kb           <- KbStore.load(kb0.root)
-          found = KbIntent.check(kb, KbIntent.findBundle(kb).get, today).filter(_.check == "superseded-by-id")
+          all          <- intentFindings(kb)
+          found = all.filter(_.check == "superseded-by-id")
         yield assert(found.size == 1 && found.head.message.contains("/0010-ten.md"), s"got $found")
       }
   }
@@ -506,33 +549,32 @@ class KbIntentSpec extends Test[Any]:
       for
         (kbRoot, _, _, i) <- withOneIntent("Stuck", IntentKind.Feature)
         // Hand-edited into an impossible state, to exercise the checker rather than the transition guard.
-        _  <- KbIntentEdit.setKeys(i.doc.file, Seq("state" -> Some("Released")))
-        kb <- KbStore.load(kbRoot)
-      yield
-        val findings = KbIntent.check(kb, KbIntent.findBundle(kb).get, today)
-        assert(
-          findings.exists(f => f.check == "intent-released-no-capability" && f.severity == Severity.Error),
-          s"got ${findings.map(_.check)}"
-        )
+        _        <- KbIntentEdit.setKeys(i.doc.file, Seq("state" -> Some("Released")))
+        kb       <- KbStore.load(kbRoot)
+        findings <- intentFindings(kb)
+      yield assert(
+        findings.exists(f => f.check == "intent-released-no-capability" && f.severity == Severity.Error),
+        s"got ${findings.map(_.check)}"
+      )
     }
     "warns when active work has not moved" in {
       for
         (kbRoot, _, _, i) <- withOneIntent("Stuck", IntentKind.Feature)
         _  <- KbIntentEdit.setKeys(i.doc.file, Seq("state" -> Some("Refinement"), "state_since" -> Some("2026-01-01")))
         kb <- KbStore.load(kbRoot)
-      yield
-        val findings = KbIntent.check(kb, KbIntent.findBundle(kb).get, today)
-        assert(
-          findings.exists(f => f.check == "intent-stale" && f.severity == Severity.Warn),
-          s"got ${findings.map(_.check)}"
-        )
+        findings <- intentFindings(kb)
+      yield assert(
+        findings.exists(f => f.check == "intent-stale" && f.severity == Severity.Warn),
+        s"got ${findings.map(_.check)}"
+      )
     }
     "never calls a backlog item stale" in {
       for
         (kbRoot, _, _, i) <- withOneIntent("Waiting", IntentKind.Feature)
         _                 <- KbIntentEdit.setKeys(i.doc.file, Seq("state_since" -> Some("2026-01-01")))
         kb                <- KbStore.load(kbRoot)
-      yield assert(!KbIntent.check(kb, KbIntent.findBundle(kb).get, today).exists(_.check == "intent-stale"))
+        findings          <- intentFindings(kb)
+      yield assert(!findings.exists(_.check == "intent-stale"))
     }
   }
 
@@ -581,7 +623,7 @@ class KbCheckSpec extends Test[Any]:
   }
 
   "concepts" - {
-    "report a missing type and an unindexed concept" in
+    "report a missing type, and nothing else, because such a file is not a concept" in
       Path.run {
         for
           kbRoot <- fixture(withIntent = false)
@@ -591,8 +633,8 @@ class KbCheckSpec extends Test[Any]:
           kb       <- KbStore.load(kbRoot)
           findings <- KbCheck.run(kb, None, now)
         yield
-          assert(findings.exists(_.check == "concept-missing-type"))
-          assert(findings.exists(_.check == "concept-not-indexed"))
+          val found = findings.filter(_.path.endsWith("orphan.md"))
+          assert(found.map(f => f.check -> f.severity) == Seq("concept-missing-type" -> Severity.Error), s"got $found")
       }
   }
 
@@ -648,26 +690,33 @@ class KbCheckSpec extends Test[Any]:
   }
 
   "stale_after" - {
-    def checks(staleAfter: String, at: String): Seq[String] =
-      val root = Path("/kb")
-      val text = s"---\ntype: T\ntitle: A\ndescription: B.\nstale_after: $staleAfter\n---\n\nBody.\n"
-      KbCheck
-        .pureDocFindings(Kb(root, Nil, Nil), KbStore.parseDoc(root / "a.md", root, text), java.time.Instant.parse(at))
-        .filter(f => f.check.startsWith("stale-after") && f.severity == Severity.Warn)
-        .map(_.check)
+    def checks(staleAfter: String, at: String): Seq[String] < (Async & Abort[Throwable]) =
+      withFiles("a.md" -> s"---\ntype: T\ntitle: A\ndescription: B.\nstale_after: $staleAfter\n---\n\nBody.\n")
+        .map(KbCheck.run(_, None, java.time.Instant.parse(at)))
+        .map(_.filter(f => f.check.startsWith("stale-after") && f.severity == Severity.Warn).map(_.check))
 
-    "a date-only value is the start of that day in UTC, quoted or not" in {
-      assert(checks("2026-10-05", "2026-12-01T00:00:00Z") == Seq("stale-after-passed"))
-      assert(checks("2026-10-05", "2026-10-04T23:59:59Z").isEmpty)
-      assert(checks("\"2026-10-05\"", "2026-10-05T00:00:00Z") == Seq("stale-after-passed"))
-    }
+    /** Each value of `stale_after` with an instant and the checks that it must give then. */
+    def expect(cases: (String, String, Seq[String])*)(using AssertScope): Unit < (Async & Abort[Throwable]) =
+      Kyo.foreachDiscard(Chunk.from(cases))((value, at, expected) =>
+        checks(value, at).map(found => assert(found == expected, s"for `$value` at $at, got $found"))
+      )
+
+    val passed    = Seq("stale-after-passed")
+    val malformed = Seq("stale-after-malformed")
+
+    "a date-only value is the start of that day in UTC, quoted or not" in
+      expect(
+        ("2026-10-05", "2026-12-01T00:00:00Z", passed),
+        ("2026-10-05", "2026-10-04T23:59:59Z", Nil),
+        ("\"2026-10-05\"", "2026-10-05T00:00:00Z", passed)
+      )
     "an unquoted date-time without an offset is malformed, and is not read as UTC" in
-      assert(checks("2026-09-23T10:00:00", "2026-12-01T00:00:00Z") == Seq("stale-after-malformed"))
-    "passes exactly at the instant it names" in {
-      val value = "\"2026-12-01T15:00:00Z\""
-      assert(checks(value, "2026-12-01T14:59:59Z").isEmpty)
-      assert(checks(value, "2026-12-01T15:00:00Z") == Seq("stale-after-passed"))
-    }
+      expect(("2026-09-23T10:00:00", "2026-12-01T00:00:00Z", malformed))
+    "passes exactly at the instant it names" in
+      expect(
+        ("\"2026-12-01T15:00:00Z\"", "2026-12-01T14:59:59Z", Nil),
+        ("\"2026-12-01T15:00:00Z\"", "2026-12-01T15:00:00Z", passed)
+      )
     "is measured at --now, else at the start of the --date day in UTC, else at the clock" in {
       val clock = java.time.Instant.parse("2030-01-01T00:00:00Z")
       val noon  = java.time.Instant.parse("2026-12-01T12:00:00Z")
@@ -681,33 +730,21 @@ class KbCheckSpec extends Test[Any]:
       assert(KbCheck.resolveNow(Some("2026-12-01T12:00:00"), None, clock).isLeft, "an instant needs an offset")
       assert(KbCheck.resolveNow(None, Some("2026-02-30"), clock).isLeft)
     }
-    "an offset is applied" in {
-      assert(checks("2026-12-01T15:00:00+02:00", "2026-12-01T12:59:59Z").isEmpty)
-      assert(checks("2026-12-01T15:00:00+02:00", "2026-12-01T13:00:00Z") == Seq("stale-after-passed"))
-    }
+    "an offset is applied" in
+      expect(
+        ("2026-12-01T15:00:00+02:00", "2026-12-01T12:59:59Z", Nil),
+        ("2026-12-01T15:00:00+02:00", "2026-12-01T13:00:00Z", passed)
+      )
     "forms outside RFC 3339 are malformed" in
-      Seq("soon", "2026-02-30", "2026-12-01T15:00Z", "\"2026-12-01 15:00:00Z\"", "2026", "[2026-12-01]").foreach { v =>
-        assert(checks(v, "2026-01-01T00:00:00Z") == Seq("stale-after-malformed"), s"for $v")
-      }
+      expect(
+        Seq("soon", "2026-02-30", "2026-12-01T15:00Z", "\"2026-12-01 15:00:00Z\"", "2026", "[2026-12-01]")
+          .map(value => (value, "2026-01-01T00:00:00Z", malformed))*
+      )
     "an empty value is the same as an absent key" in
-      Seq("", "\"\"", "null", "[]").foreach(v => assert(checks(v, "2026-12-01T00:00:00Z").isEmpty, s"for `$v`"))
+      expect(Seq("", "\"\"", "null", "[]").map(value => (value, "2026-12-01T00:00:00Z", Seq.empty[String]))*)
   }
 
   "files OKF gives no frontmatter, or skips" - {
-    def findingsFor(files: (String, String)*): Seq[Finding] < (Async & Abort[Throwable]) =
-      Path.run {
-        for
-          kbRoot <- fixture(withIntent = false)
-          root = kbRoot / "bundles" / "demo"
-          _ <- (root / "sub").mkDir
-          _ <- Kyo.foreachDiscard(Chunk.from(files)) { (rel, text) =>
-            rel.split('/').foldLeft(root)(_ / _).write(text)
-          }
-          kb       <- KbStore.load(kbRoot)
-          findings <- KbCheck.run(kb, None, now)
-        yield findings
-      }
-
     "a log.md with frontmatter is an error at every level" in {
       val text = "---\ntitle: Log\n---\n\n# Log\n"
       for findings <- findingsFor("log.md" -> text, "sub/log.md" -> text)
@@ -738,30 +775,27 @@ class KbCheckSpec extends Test[Any]:
   }
 
   "frontmatter keys" - {
-    def unknown(frontmatter: String): Seq[String] =
-      val root = Path("/kb")
-      val doc  = KbStore.parseDoc(
-        root / "bundles" / "demo" / "a.md",
-        root / "bundles" / "demo",
-        s"---\n$frontmatter---\n\nBody.\n"
-      )
-      KbCheck.pureDocFindings(Kb(root, Nil, Nil), doc, now).filter(_.check == "frontmatter-unknown-key").map(_.message)
+    def unknown(frontmatter: String): Seq[Finding] < (Async & Abort[Throwable]) =
+      findingsFor("a.md" -> s"---\n$frontmatter---\n\nBody.\n").map(_.filter(_.check == "frontmatter-unknown-key"))
 
-    "every key OKF v0.3 defines is recognized" in {
-      val keys =
-        "type: T\nstatus: deprecated\nsuperseded_by: /new.md\nusage_window: { from: \"2026-06-01\", to: \"2026-06-30\" }\nlicense: Apache-2.0\n"
-      assert(unknown(keys).isEmpty, s"got ${unknown(keys)}")
-      assert(Frontmatter.Known.contains("superseded_by"), "OKF defines it, so it is not a producer key")
-    }
+    "every key that OKF v0.3 defines for a concept is recognized" in
+      unknown(
+        "type: T\nstatus: deprecated\nsuperseded_by: /new.md\nusage_window: { from: \"2026-06-01\", to: \"2026-06-30\" }\n"
+      ).map(found => assert(found.isEmpty, s"got $found"))
+    "the keys of the registers and of a mirror are recognized" in
+      unknown("type: T\nstate_since: 2026-07-28\ndecided: 2026-07-28\nsupersedes: []\nkb_upstream: docs/a.md\n")
+        .map(found => assert(found.isEmpty, s"got $found"))
     "an extension key is recognized" in
-      assert(unknown("type: T\nx-morphir-owner: team:kb\n").isEmpty)
-    "any other key is reported at info level, naming OKF v0.3" in {
-      val root  = Path("/kb")
-      val doc   = KbStore.parseDoc(root / "a.md", root, "---\ntype: T\nowner: someone\n---\n\nBody.\n")
-      val found = KbCheck.pureDocFindings(Kb(root, Nil, Nil), doc, now).filter(_.check == "frontmatter-unknown-key")
-      assert(found.map(_.severity) == Seq(Severity.Info), s"got $found")
-      assert(found.head.message.contains("`owner`") && found.head.message.contains("neither OKF v0.3 nor this tooling"))
-    }
+      unknown("type: T\nx-morphir-owner: team:kb\n").map(found => assert(found.isEmpty, s"got $found"))
+    "any other key is reported at info level" in
+      unknown("type: T\nowner: someone\n").map { found =>
+        assert(found.map(_.severity) == Seq(Severity.Info), s"got $found")
+        assert(found.head.message.contains("the key `owner` is not in the OKF or profile vocabulary"))
+      }
+    "a key of the bundle metadata is not a key of a concept" in
+      unknown("type: T\nlicense: MIT\n").map(found =>
+        assert(found.map(_.message).exists(_.contains("`license`")), s"got $found")
+      )
   }
 
   "index drift" - {
@@ -1618,10 +1652,11 @@ class KbDecisionSpec extends Test[Any]:
         kbRoot <- fixture(withIntent = false)
         _      <-
           KbScaffold.newBundle(kbRoot, "other", None, "Other", "A second scratch bundle.", KbScaffold.OkfVersion, today)
-        kb0 <- KbStore.load(kbRoot)
-        _   <- record(kb0.bundle("demo").get, "0001-here", "Here", "Accepted")
-        _   <- record(kb0.bundle("other").get, "0001-there", "There", "Accepted")
-        kb  <- KbStore.load(kbRoot)
+        kb0      <- KbStore.load(kbRoot)
+        _        <- record(kb0.bundle("demo").get, "0001-here", "Here", "Accepted")
+        _        <- record(kb0.bundle("other").get, "0001-there", "There", "Accepted")
+        kb       <- KbStore.load(kbRoot)
+        findings <- registerFindings(kb)
       yield
         assert(KbDecision.findAll(kb, "0001").size == 2, "both bundles number a record 0001")
         assert(KbDecision.find(kb, "0001").isEmpty, "an ambiguous id resolves to nothing")
@@ -1629,7 +1664,7 @@ class KbDecisionSpec extends Test[Any]:
           KbDecision.find(kb, "0001", Some("other")).exists(_.slug == "0001-there"),
           "--bundle disambiguates"
         )
-        assert(KbDecision.findings(kb).forall(_.check != "decision-duplicate-id"), "same id in two bundles is legal")
+        assert(findings.forall(_.check != "decision-duplicate-id"), "same id in two bundles is legal")
     }
 
     // An ADR mirrored from upstream is a decision record under upstream's conventions — `ADR-0001-…` for a filename,
@@ -1646,10 +1681,10 @@ class KbDecisionSpec extends Test[Any]:
           _ <- (dir / "ADR-0001-upstream.md").write(
             "---\ntype: Decision Record\ntitle: ADR 0001\ndescription: \"Upstream's own.\"\n---\n\nBody.\n"
           )
-          kb <- KbStore.load(kbRoot)
+          kb       <- KbStore.load(kbRoot)
+          findings <- registerFindings(kb)
         yield
           assert(KbDecision.decisions(kb).exists(_.doc.vendored), "still discovered as a decision record")
-          val findings = KbDecision.findings(kb)
           assert(findings.isEmpty, s"expected none, got ${findings.map(f => f.check -> f.path)}")
       }
   }
@@ -1663,8 +1698,8 @@ class KbDecisionSpec extends Test[Any]:
         _  <- record(b0, "0001-orphaned", "Orphaned", "Superseded")
         _  <- record(b0, "0002-dangling", "Dangling", "Superseded", "status: deprecated\nsuperseded_by: 0099-gone.md\n")
         kb <- KbStore.load(kbRoot)
+        findings <- registerFindings(kb)
       yield
-        val findings = KbDecision.findings(kb)
         assert(findings.exists(_.check == "decision-superseded-no-successor"), s"got ${findings.map(_.check)}")
         assert(findings.exists(_.check == "decision-superseded-unknown"), s"got ${findings.map(_.check)}")
     }
@@ -1675,12 +1710,11 @@ class KbDecisionSpec extends Test[Any]:
         kb0    <- KbStore.load(kbRoot)
         b0 = kb0.bundle("demo").get
         // 0002 claims to replace 0001, but 0001 still reads as current — how a chain silently breaks.
-        _  <- record(b0, "0001-old", "Old", "Accepted")
-        _  <- record(b0, "0002-new", "New", "Accepted", "supersedes: [\"0001\"]\n")
-        kb <- KbStore.load(kbRoot)
-      yield
-        val findings = KbDecision.findings(kb)
-        assert(findings.exists(_.check == "decision-supersede-not-mutual"), s"got ${findings.map(_.check)}")
+        _        <- record(b0, "0001-old", "Old", "Accepted")
+        _        <- record(b0, "0002-new", "New", "Accepted", "supersedes: [\"0001\"]\n")
+        kb       <- KbStore.load(kbRoot)
+        findings <- registerFindings(kb)
+      yield assert(findings.exists(_.check == "decision-supersede-not-mutual"), s"got ${findings.map(_.check)}")
     }
 
     // The mirror of the case above. Nothing anywhere carries a `supersedes` entry, so a forward-only check has no
@@ -1693,9 +1727,8 @@ class KbDecisionSpec extends Test[Any]:
         _  <- record(b0, "0001-old", "Old", "Superseded", "status: deprecated\nsuperseded_by: /decisions/0002-new.md\n")
         _  <- record(b0, "0002-new", "New", "Accepted")
         kb <- KbStore.load(kbRoot)
-      yield
-        val findings = KbDecision.findings(kb)
-        assert(findings.exists(_.check == "decision-supersede-not-mutual"), s"got ${findings.map(_.check)}")
+        findings <- registerFindings(kb)
+      yield assert(findings.exists(_.check == "decision-supersede-not-mutual"), s"got ${findings.map(_.check)}")
     }
 
     // SnakeYAML reads an unquoted `2` as an Integer. A list accessor that kept only Strings dropped it, and every
@@ -1708,10 +1741,10 @@ class KbDecisionSpec extends Test[Any]:
         _  <- record(b0, "0001-old", "Old", "Superseded", "status: deprecated\nsuperseded_by: /decisions/0002-new.md\n")
         _  <- record(b0, "0002-new", "New", "Accepted", "supersedes: [1]\n")
         kb <- KbStore.load(kbRoot)
+        findings <- registerFindings(kb)
       yield
         val newer = KbDecision.find(kb, "0002").get
         assert(newer.supersedes == List("0001"), s"got ${newer.supersedes}")
-        val findings = KbDecision.findings(kb)
         assert(findings.isEmpty, s"expected none, got ${findings.map(_.check)}")
     }
 
@@ -1720,12 +1753,12 @@ class KbDecisionSpec extends Test[Any]:
         kbRoot <- fixture(withIntent = false)
         kb0    <- KbStore.load(kbRoot)
         b0 = kb0.bundle("demo").get
-        _  <- record(b0, "0001-old", "Old", "Superseded", "status: deprecated\nsuperseded_by: 0003-new.md\n")
-        _  <- record(b0, "0002-older", "Older", "Superseded", "superseded_by: \"0003\"\n")
-        _  <- record(b0, "0003-new", "New", "Accepted", "supersedes: [\"0001\", \"0002\"]\n")
-        kb <- KbStore.load(kbRoot)
+        _        <- record(b0, "0001-old", "Old", "Superseded", "status: deprecated\nsuperseded_by: 0003-new.md\n")
+        _        <- record(b0, "0002-older", "Older", "Superseded", "superseded_by: \"0003\"\n")
+        _        <- record(b0, "0003-new", "New", "Accepted", "supersedes: [\"0001\", \"0002\"]\n")
+        kb       <- KbStore.load(kbRoot)
+        findings <- registerFindings(kb)
       yield
-        val findings = KbDecision.findings(kb)
         assert(findings.map(_.check).toSet == Set("superseded-by-id", "superseded-by-not-deprecated"), s"got $findings")
         assert(findings.forall(_.path.endsWith("0002-older.md")), s"got $findings")
         assert(findings.exists(_.message.contains("superseded_by: /decisions/0003-new.md")))
@@ -1739,9 +1772,8 @@ class KbDecisionSpec extends Test[Any]:
         _  <- record(b0, "0001-old", "Old", "Superseded", "status: deprecated\nsuperseded_by: /decisions/0002-new.md\n")
         _  <- record(b0, "0002-new", "New", "Accepted", "supersedes: [\"0001\"]\n")
         kb <- KbStore.load(kbRoot)
-      yield
-        val findings = KbDecision.findings(kb)
-        assert(findings.isEmpty, s"expected none, got ${findings.map(_.check)}")
+        findings <- registerFindings(kb)
+      yield assert(findings.isEmpty, s"expected none, got ${findings.map(_.check)}")
     }
   }
 
@@ -1751,12 +1783,12 @@ class KbDecisionSpec extends Test[Any]:
         kbRoot <- fixture(withIntent = false)
         kb0    <- KbStore.load(kbRoot)
         b0 = kb0.bundle("demo").get
-        _  <- record(b0, "0001-a", "A", "Rejected")
-        _  <- record(b0, "0001-b", "B", "Accepted")
-        _  <- record(b0, "0003-c", "C", "Withdrawn")
-        kb <- KbStore.load(kbRoot)
+        _        <- record(b0, "0001-a", "A", "Rejected")
+        _        <- record(b0, "0001-b", "B", "Accepted")
+        _        <- record(b0, "0003-c", "C", "Withdrawn")
+        kb       <- KbStore.load(kbRoot)
+        findings <- registerFindings(kb)
       yield
-        val findings = KbDecision.findings(kb)
         assert(findings.exists(_.check == "decision-state-unknown"), "Rejected is not a state")
         assert(findings.exists(_.check == "decision-duplicate-id"), "two records both numbered 0001")
         assert(findings.exists(_.check == "decision-withdrawn-no-reason"))
@@ -1775,8 +1807,6 @@ class KbDecisionSpec extends Test[Any]:
       yield
         val noisy = findings.filter(f => f.check == "frontmatter-unknown-key" && f.path.contains("0001-first"))
         assert(noisy.isEmpty, s"decision keys should be recognized, got ${noisy.map(_.message)}")
-        assert(Frontmatter.isRecognized("decided") && Frontmatter.isRecognized("supersedes"))
-        assert(!Frontmatter.Known.contains("decided"), "ProducerKnown must stay distinct from what OKF defines")
     }
   }
 
@@ -1790,15 +1820,7 @@ class KbDecisionSpec extends Test[Any]:
  */
 class KbCommandSpec extends Test[Any]:
 
-  /** Exit code and combined output. */
-  private def kb(kbRoot: Path, args: String*): (Int, String) < Sync =
-    Sync.defer {
-      val launcher = java.nio.file.Path.of(sys.props("java.home"), "bin", "java").toString
-      val command  = Seq(launcher, "-cp", sys.props("java.class.path"), "KbApp") ++ args ++ Seq("--kb", kbRoot.toString)
-      val process  = ProcessBuilder(command*).redirectErrorStream(true).start()
-      val output   = String(process.getInputStream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)
-      (process.waitFor(), output)
-    }
+  private def kb(kbRoot: Path, args: String*): (Int, String) < Sync = KbFixtures.command(kbRoot, args*)
 
   "the scaffolders" - {
     "new-bundle declares OKF v0.3 without a version option" in

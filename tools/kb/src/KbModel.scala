@@ -74,15 +74,6 @@ object KbRegisters:
   def owns(t: String): Boolean = ownedTypes.exists(_.equalsIgnoreCase(t.trim))
 
 /**
- * Markdown shapes the tooling recognizes.
- *
- * An index entry is `* [Title](/path.md) - description`. Groups: (1) everything through the closing paren, so a rewrite
- * can keep the link untouched, (2) title, (3) destination, (4) trailing description, which may be absent.
- */
-object KbMarkdown:
-  val IndexEntry = raw"^(\s*[*-]\s+\[([^\]]*)\]\(([^)]+)\))\s*(?:-\s*(.*))?$$".r
-
-/**
  * What role a markdown file plays inside a bundle. Only `index.md` and `log.md` are reserved by OKF; every other `.md`
  * file is a concept document.
  */
@@ -178,75 +169,6 @@ object Frontmatter:
     // There is no java.util.Date case. KbStore builds SnakeYAML with no implicit timestamp tag, so an unquoted
     // `2026-07-28` arrives here as the String the author wrote. See KbStore.newYaml.
   }
-
-  /**
-   * Frontmatter keys OKF v0.3 defines: the concept keys of §4.1, §5 and §10, and the bundle metadata of §8.1. Anything
-   * else is producer-specific and merely reported, never rejected.
-   */
-  val Known: Set[String] = Set(
-    "type",
-    "title",
-    "description",
-    "resource",
-    "tags",
-    "sources",
-    "usage_window",
-    "generated",
-    "verified",
-    "status",
-    "superseded_by",
-    "stale_after",
-    "runtime",
-    "parameters",
-    "computation",
-    "executor",
-    "attester",
-    "okf_version",
-    "license"
-  )
-
-  /**
-   * Keys this tooling defines on top of OKF, and therefore understands.
-   *
-   * OKF does not define them, but reporting them as unrecognized is noise rather than signal — they are the schema of
-   * the intent and decision registers, validated by their own checks. Keeping them separate from [[Known]] keeps that
-   * distinction honest: `Known` is what the spec says, `ProducerKnown` is what we added.
-   */
-  val ProducerKnown: Set[String] = Set(
-    // intent register (KbIntent.scala). `superseded_by` is OKF's own key (§5.4), so it is in `Known`.
-    "state",
-    "kind",
-    "breaking",
-    "created",
-    "state_since",
-    "issue",
-    "capability",
-    "reason",
-    "artifacts",
-    "implementation_baselines",
-    // intent bundle configuration, on the bundle-root index only
-    "intent",
-    "system",
-    "capability_bundle",
-    "stale_after_days",
-    // decision register (KbDecision.scala) — `state` and `reason` are shared with intent above
-    "decided",
-    "supersedes",
-    // Vendoring: `sync` marks a bundle that mirrors an upstream repository, `kb_upstream` records which file a
-    // mirrored concept came from. Both are stripped back out by `kb sync push`.
-    "sync",
-    "kb_upstream"
-  )
-
-  /** OKF v0.3 §4.1 reserves the `x-` prefix for producers: no OKF version will define such a key. */
-  def isExtension(key: String): Boolean = key.startsWith("x-")
-
-  /**
-   * Keys that neither OKF nor this tooling defines, and that are not extension keys, are the only ones worth reporting.
-   */
-  def isRecognized(key: String): Boolean = Known.contains(key) || ProducerKnown.contains(key) || isExtension(key)
-
-  val Statuses: Set[String] = Set("draft", "stable", "deprecated")
 
 /** A single markdown file within a bundle. `rel` holds its path segments below the bundle root. */
 case class Doc(

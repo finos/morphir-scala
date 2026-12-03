@@ -35,8 +35,8 @@ object KbStore:
    *
    *   - **Timestamps.** The stock resolver turns an unquoted `2026-07-28` into a `java.util.Date`, and it also turns an
    *     offset-free `2026-09-23T10:00:00` into a UTC instant, so a value that OKF v0.3 §5 calls malformed would pass.
-   *     Without the tag, every timestamp-like scalar stays the exact string written, quoted or not, and
-   *     `KbCheck.parseInstant` reads it under OKF's rules.
+   *     Without the tag, every timestamp-like scalar stays the exact string written, quoted or not, and the checks read
+   *     it under OKF's rules.
    *   - **Leading-zero octal.** YAML 1.1 reads an unquoted `0043` as octal 35, so `superseded_by: 0043` named record
    *     0035. YAML 1.2's core schema, which OKF names, has no such form. A numeral with a leading zero stays a string.
    *
@@ -370,50 +370,3 @@ final class Supersession[R](records: Seq[R], doc: R => Doc, id: R => String):
 
   /** The records that `superseded_by` names. More than one only when a legacy id is itself ambiguous. */
   def successors(r: R): Seq[R] = SuccessorRef.of(doc(r)).toSeq.flatMap(targets)
-
-  /**
-   * What any record with `superseded_by` owes, whatever state it is in. `unknownCheck` and `noun` are the register's
-   * own name for the finding and for its records.
-   */
-  def findings(where: String, r: R, unknownCheck: String, noun: String): Seq[Finding] =
-    SuccessorRef.of(doc(r)).toSeq.flatMap { ref =>
-      val named = targets(ref)
-
-      val unknown = Option.when(named.isEmpty) {
-        val written = doc(r).fm.supersededBy.getOrElse("")
-        Finding(
-          Severity.Error,
-          unknownCheck,
-          where,
-          Some(1),
-          s"`superseded_by: $written` names no $noun in this bundle",
-          Some("write the path of the successor record, e.g. /0043-some-slug.md")
-        )
-      }
-
-      val notDeprecated = Option.when(!doc(r).fm.status.contains("deprecated")) {
-        Finding(
-          Severity.Error,
-          "superseded-by-not-deprecated",
-          where,
-          Some(1),
-          "`superseded_by` is set without `status: deprecated`, and OKF consumers read `superseded_by` only with `status: deprecated`",
-          Some("add `status: deprecated`")
-        )
-      }
-
-      val legacyId = ref match
-        case SuccessorRef.ById(written, _) if named.nonEmpty =>
-          val paths = named.map(t => s"`superseded_by: ${doc(t).bundlePath}`").mkString(" or ")
-          Some(Finding(
-            Severity.Warn,
-            "superseded-by-id",
-            where,
-            Some(1),
-            s"`superseded_by: $written` is a record id, and OKF reads the value as a path; write $paths",
-            Some("ids are accepted for one release only")
-          ))
-        case _ => None
-
-      Seq(unknown, notDeprecated, legacyId).flatten
-    }

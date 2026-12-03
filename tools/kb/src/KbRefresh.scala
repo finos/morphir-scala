@@ -20,25 +20,34 @@ case class RefreshAction(kind: RefreshKind, file: String, detail: String)
 
 object KbRefresh:
 
-  private def normalize(s: String): String =
-    s.trim.stripSuffix(".").replaceAll("\\s+", " ").toLowerCase
-
   /**
-   * Rewrites index bullets whose text has drifted from the concept's `description`.
+   * Corrects the index entries that `kb check` reports: an entry whose text is not the concept's `description`, and,
+   * with `addMissing`, a concept without an entry.
    *
-   * Only the trailing description is touched; the link itself is preserved verbatim, so a hand-written link title
-   * survives a refresh.
+   * The findings come from the rules of the check, so the two agree on what an entry is: a bullet that starts with a
+   * link, which can be relative. A link in a sentence is not one. Only the text after the link changes, so a
+   * hand-written link survives a refresh.
    */
   def refreshMarkdown(
       kb: Kb,
       addMissing: Boolean,
       section: String,
       dryRun: Boolean
-  ): Seq[RefreshAction] < (Sync & Abort[Throwable]) =
+  ): Seq[RefreshAction] < (Async & Abort[Throwable]) =
     for
-      perBundle <- Kyo.foreach(Chunk.from(kb.bundles))(refreshBundle(kb, _, addMissing, section, dryRun))
+      findings <- KbCheck.indexes(kb)
+      // The index of the intent bundle is generated as a whole below.
+      open =
+        findings.filterNot(f => KbIntent.findBundle(kb).exists(b => b.allDocs.exists(d => kb.rel(d.file) == f.path)))
+      drift = open.filter(_.check == "index-description-drift")
+      fixes <- Kyo.foreach(Chunk.from(kb.bundles.flatMap(b => b.allIndexes.map(b -> _))))((b, index) =>
+        fixIndex(kb, b, index, drift.filter(_.path == kb.rel(index.file)).flatMap(_.line).toSet, dryRun)
+      )
+      missing <- Kyo.foreach(Chunk.from(kb.bundles))(b =>
+        addEntries(kb, b, open.filter(_.check == "concept-not-indexed").map(_.path).toSet, addMissing, section, dryRun)
+      )
       intentIdx <- refreshIntentIndex(kb, dryRun)
-    yield perBundle.flatten.toSeq ++ intentIdx
+    yield fixes.flattenChunk.toSeq ++ missing.flattenChunk ++ intentIdx
 
   /** The intent bundle's index is generated, not hand-written — that is what stops it drifting from the records. */
   private def refreshIntentIndex(kb: Kb, dryRun: Boolean): Seq[RefreshAction] < (Sync & Abort[Throwable]) =
@@ -57,72 +66,75 @@ object KbRefresh:
             case false => Seq.empty[RefreshAction]
           }
 
-  private def refreshBundle(
+  /** A bullet that starts with a link: the bullet with its link, the destination, and the text after it. */
+  private val Entry = raw"^(\s*[-*+]\s+\[[^\]]*\]\(<?([^)\s>]+)>?(?:\s+[^)]*)?\))(.*)$$".r
+
+  /** Whether a line belongs to the bullet above it. */
+  private def continues(line: String): Boolean =
+    line.trim.nonEmpty && line.head.isWhitespace && !line.trim.matches(raw"(?:[-*+]|\d+[.)])\s.*")
+
+  /** @param lines where the entries with another text are, counted from 1 */
+  private def fixIndex(
       kb: Kb,
       b: Bundle,
-      addMissing: Boolean,
-      section: String,
+      idx: Doc,
+      lines: Set[Int],
       dryRun: Boolean
   ): Chunk[RefreshAction] < (Sync & Abort[Throwable]) =
-    // The intent bundle's index is regenerated wholesale below, so per-entry repair and coverage reporting would be
-    // both redundant and wrong here — they run against the pre-regeneration state.
-    if KbIntent.findBundle(kb).exists(_.label == b.label) then
-      (Chunk.empty[RefreshAction]: Chunk[RefreshAction] < (Sync & Abort[Throwable]))
+    if lines.isEmpty then (Chunk.empty[RefreshAction]: Chunk[RefreshAction] < (Sync & Abort[Throwable]))
     else
-      for
-        fixes   <- Kyo.foreach(Chunk.from(b.allIndexes))(fixIndex(kb, b, _, dryRun)).map(_.flattenChunk)
-        missing <- addMissingEntries(kb, b, addMissing, section, dryRun)
-      yield fixes ++ missing
-
-  private def fixIndex(kb: Kb, b: Bundle, idx: Doc, dryRun: Boolean): Chunk[RefreshAction] < (Sync & Abort[Throwable]) =
-    Path.run {
-      idx.file.read.map { text =>
-        val lines   = text.replace("\r\n", "\n").linesIterator.toVector
-        val actions = collection.mutable.ArrayBuffer.empty[RefreshAction]
-        val updated = lines.zipWithIndex.map { (line, i) =>
-          KbMarkdown.IndexEntry.findFirstMatchIn(line) match
-            case Some(m) =>
-              val dest    = m.group(3)
-              val current = Option(m.group(4)).map(_.trim).getOrElse("")
-              if !dest.startsWith("/") then line
-              else
-                b.conceptAt(dest.takeWhile(_ != '#')).flatMap(_.fm.description).map(_.trim) match
-                  case Some(want) if normalize(current) != normalize(want) =>
-                    actions += RefreshAction(
-                      RefreshKind.DescriptionFixed,
-                      s"${kb.rel(idx.file)}:${i + 1}",
-                      s"$dest — was ${if current.isEmpty then "(no description)" else s"\"$current\""}"
-                    )
-                    s"${m.group(1)} - $want"
-                  case _ => line
-            case None => line
+      Path.run {
+        idx.file.read.map { text =>
+          val all   = Chunk.from(text.replace("\r\n", "\n").linesIterator)
+          val fixes = Chunk.from(lines.toSeq.sorted).flatMap(number => fix(b, idx, all, number).toList)
+          val fixed = fixes.reverse.foldLeft(all)((current, fix) =>
+            current.take(fix.number - 1) ++ Chunk(fix.line) ++ current.drop(fix.number - 1 + fix.length)
+          )
+          val actions = fixes.map(fix =>
+            RefreshAction(RefreshKind.DescriptionFixed, s"${kb.rel(idx.file)}:${fix.number}", fix.detail)
+          )
+          if actions.isEmpty || dryRun then actions
+          else idx.file.write(fixed.mkString("\n").stripTrailing() + "\n").andThen(actions)
         }
-        if actions.isEmpty || dryRun then Chunk.from(actions.toSeq)
-        else idx.file.write(updated.mkString("\n").stripTrailing() + "\n").andThen(Chunk.from(actions.toSeq))
       }
-    }
 
-  /** Concepts no index links to. Reported always; appended only when `addMissing` is set. */
-  private def addMissingEntries(
+  /** The new text of an entry, which can have been on several lines. */
+  private final case class Fix(number: Int, length: Int, line: String, detail: String)
+
+  private def fix(b: Bundle, idx: Doc, lines: Chunk[String], number: Int): Option[Fix] =
+    lines.lift(number - 1).collect { case Entry(entry, destination, rest) =>
+      val more = lines.drop(number).takeWhile(continues)
+      for
+        target <- KbStore.resolveLink(idx, LinkRef("", destination, number))
+        path = KbPath.render(target)
+        wanted <- b.concepts.find(concept => KbPath.render(concept.file) == path).flatMap(_.fm.description).map(_.trim)
+      yield
+        val current = (rest +: more).map(_.trim).mkString(" ").trim.stripPrefix("-").trim
+        Fix(
+          number,
+          1 + more.length,
+          s"$entry - $wanted",
+          s"$destination — was ${if current.isEmpty then "(no description)" else s"\"$current\""}"
+        )
+    }.flatten
+
+  /** Concepts without an entry in any index. Reported always; appended only when `addMissing` is set. */
+  private def addEntries(
       kb: Kb,
       b: Bundle,
+      paths: Set[String],
       addMissing: Boolean,
       section: String,
       dryRun: Boolean
   ): Chunk[RefreshAction] < (Sync & Abort[Throwable]) =
-    val linked  = b.allIndexes.flatMap(_.links.filter(_.isBundleRelative).map(_.dest.takeWhile(_ != '#'))).toSet
-    val missing = b.concepts.filterNot(c => linked.contains(c.bundlePath))
-    if missing.isEmpty then (Chunk.empty[RefreshAction]: Chunk[RefreshAction] < (Sync & Abort[Throwable]))
-    else if !addMissing then
-      Chunk.from(missing.map { c =>
-        RefreshAction(
+    Kyo.foreach(Chunk.from(b.concepts.filter(c => paths.contains(kb.rel(c.file))))) { c =>
+      if !addMissing then
+        (RefreshAction(
           RefreshKind.EntryMissing,
           kb.rel(c.file),
-          s"not linked from any index in ${b.label} — pass --add-missing to append it"
-        )
-      })
-    else
-      Kyo.foreach(Chunk.from(missing)) { c =>
+          s"no index in ${b.label} has an entry for it — pass --add-missing to append one"
+        ): RefreshAction < (Sync & Abort[Throwable]))
+      else
         // Subdirectory concepts belong in that subdirectory's index when one exists.
         val idxDoc = b.subIndexes
           .find(i => c.rel.length > 1 && i.rel.dropRight(1) == c.rel.dropRight(1))
@@ -137,7 +149,7 @@ object KbRefresh:
           KbScaffold
             .insertIndexEntry(idxDoc.file, section, c.displayTitle, c.bundlePath, c.fm.description.getOrElse(""))
             .andThen(action)
-      }
+    }
 
   /** Rebuilds the SQLite index when it is missing, stale, or `force` is set. */
   def refreshDb(kb: Kb, db: Path, force: Boolean, dryRun: Boolean): Seq[RefreshAction] < (Sync & Abort[Throwable]) =
