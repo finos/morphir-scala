@@ -1,13 +1,14 @@
-/** A SQLite index over the knowledge base.
-  *
-  * The index is **derived state**: everything in it is recomputed from the markdown, so it lives under `.dev/` and is
-  * never committed. Deleting it costs a rebuild, nothing more.
-  *
-  * It exists to make three things cheap that are otherwise a full re-parse of every file: full-text search (FTS5),
-  * link-graph queries in both directions, and grouping by frontmatter facets — type, tag, status, source repository.
-  *
-  * JDBC calls sit inside `Sync.defer`; kyo stays at the edge, as it does elsewhere in this skill.
-  */
+/**
+ * A SQLite index over the knowledge base.
+ *
+ * The index is **derived state**: everything in it is recomputed from the markdown, so it lives under `.dev/` and is
+ * never committed. Deleting it costs a rebuild, nothing more.
+ *
+ * It exists to make three things cheap that are otherwise a full re-parse of every file: full-text search (FTS5),
+ * link-graph queries in both directions, and grouping by frontmatter facets — type, tag, status, source repository.
+ *
+ * JDBC calls sit inside `Sync.defer`; kyo stays at the edge, as it does elsewhere in this skill.
+ */
 
 import kyo.*
 import java.sql.{Connection, DriverManager, ResultSet}
@@ -153,7 +154,7 @@ object KbIndex:
   )
 
   private val GitHubUrl = raw"https://github\.com/([^/]+)/([^/]+)/(?:blob|tree)/([0-9a-f]{7,40})/(.*)".r
-  private val Heading = raw"^(#{1,6})\s+(.*?)\s*#*$$".r
+  private val Heading   = raw"^(#{1,6})\s+(.*?)\s*#*$$".r
 
   private def slugify(s: String): String =
     s.trim.toLowerCase.replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "")
@@ -164,9 +165,10 @@ object KbIndex:
     else if l.isBundleRelative then "bundle"
     else "relative"
 
-  /** Headings in a body, with line numbers offset past the frontmatter. Fenced code blocks are skipped so that a
-    * `# comment` inside a shell example is not mistaken for a section.
-    */
+  /**
+   * Headings in a body, with line numbers offset past the frontmatter. Fenced code blocks are skipped so that a
+   * `# comment` inside a shell example is not mistaken for a section.
+   */
   def headings(body: String): Seq[(Int, String, Int)] =
     var inFence = false
     body.linesIterator.zipWithIndex.flatMap { (line, i) =>
@@ -192,8 +194,8 @@ object KbIndex:
       // WAL leaves siblings behind; a rebuild that kept them would resurrect pages from the old database.
       val siblings = Seq(db) ++ Seq("-wal", "-shm").map(sfx => Path((db.parts.dropRight(1) :+ (db.parts.last + sfx))*))
       for
-        _ <- Sync.defer(java.io.File(KbPath.render(parent)).mkdirs())
-        _ <- Kyo.foreachDiscard(Chunk.from(siblings))(p => p.exists.map(if _ then p.remove else ()))
+        _     <- Sync.defer(java.io.File(KbPath.render(parent)).mkdirs())
+        _     <- Kyo.foreachDiscard(Chunk.from(siblings))(p => p.exists.map(if _ then p.remove else ()))
         stats <- Sync.defer(writeAll(kb, db))
       yield stats
     }
@@ -213,8 +215,8 @@ object KbIndex:
       val metaSt = conn.prepareStatement("INSERT INTO meta(key, value) VALUES (?, ?)")
       Seq(
         "schema_version" -> SchemaVersion.toString,
-        "kb_root" -> KbPath.render(kb.root),
-        "built_at" -> Instant.now().toString
+        "kb_root"        -> KbPath.render(kb.root),
+        "built_at"       -> Instant.now().toString
       ).foreach { (k, v) =>
         metaSt.setString(1, k); metaSt.setString(2, v); metaSt.addBatch()
       }
@@ -228,20 +230,21 @@ object KbIndex:
                            status, stale_after, resource, has_frontmatter, frontmatter_error, body_lines, body_chars)
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"""
       )
-      val ftsSt = conn.prepareStatement("INSERT INTO doc_fts(rowid, bundle_path, title, description, body) VALUES (?,?,?,?,?)")
+      val ftsSt =
+        conn.prepareStatement("INSERT INTO doc_fts(rowid, bundle_path, title, description, body) VALUES (?,?,?,?,?)")
       val tagSt = conn.prepareStatement("INSERT OR IGNORE INTO tag(doc_id, tag) VALUES (?,?)")
-      val fmSt = conn.prepareStatement("INSERT OR IGNORE INTO frontmatter(doc_id, key, value) VALUES (?,?,?)")
+      val fmSt  = conn.prepareStatement("INSERT OR IGNORE INTO frontmatter(doc_id, key, value) VALUES (?,?,?)")
       val srcSt = conn.prepareStatement(
         "INSERT INTO source(doc_id, source_id, resource, title, org, repo, commit_sha, src_path) VALUES (?,?,?,?,?,?,?,?)"
       )
       val headSt = conn.prepareStatement("INSERT INTO heading(doc_id, level, text, slug, line) VALUES (?,?,?,?,?)")
       val linkSt = conn.prepareStatement("INSERT INTO link(doc_id, dest, text, line, kind) VALUES (?,?,?,?,?)")
 
-      var docId = 0
-      var links = 0
-      var heads = 0
+      var docId   = 0
+      var links   = 0
+      var heads   = 0
       var sources = 0
-      var tags = 0
+      var tags    = 0
       // (bundleId, bundlePath) -> docId, for resolving internal links in a second pass.
       val docIds = collection.mutable.Map.empty[(Int, String), Int]
 
@@ -348,15 +351,16 @@ object KbIndex:
       IndexStats(kb.bundles.size, docId, kb.concepts.size, links, heads, sources, tags)
     finally conn.close()
 
-  /** Renders a frontmatter value as text. Nested mappings are skipped — they have no single sensible scalar form,
-    * and the structures that matter (`sources`) already have dedicated tables.
-    */
+  /**
+   * Renders a frontmatter value as text. Nested mappings are skipped — they have no single sensible scalar form, and
+   * the structures that matter (`sources`) already have dedicated tables.
+   */
   private def flatten(v: Any): Option[String] =
     import scala.jdk.CollectionConverters.*
     v match
-      case null => None
+      case null                   => None
       case _: java.util.Map[?, ?] => None
-      case l: java.util.List[?] =>
+      case l: java.util.List[?]   =>
         val parts = l.asScala.toSeq.collect { case s: String => s; case n: Number => n.toString }
         Option.when(parts.nonEmpty)(parts.mkString(", "))
       case other => Some(other.toString)
@@ -364,25 +368,27 @@ object KbIndex:
   private def setOpt(st: java.sql.PreparedStatement, i: Int, v: Option[String]): Unit =
     v match
       case Some(s) => st.setString(i, s)
-      case None => st.setNull(i, java.sql.Types.VARCHAR)
+      case None    => st.setNull(i, java.sql.Types.VARCHAR)
 
   // ------------------------------------------------------------------ query
 
   case class Rows(columns: Seq[String], rows: Seq[Seq[Option[String]]])
 
-  /** Runs a read-only query. Anything that is not a SELECT/WITH/PRAGMA/EXPLAIN is refused — this is a query surface,
-    * not a way to mutate derived state behind the builder's back.
-    */
+  /**
+   * Runs a read-only query. Anything that is not a SELECT/WITH/PRAGMA/EXPLAIN is refused — this is a query surface, not
+   * a way to mutate derived state behind the builder's back.
+   */
   def query(db: Path, sql: String): Either[String, Rows] < (Sync & Abort[Throwable]) =
     Path.runReadOnly {
       val trimmed = sql.trim.stripSuffix(";").trim
-      val head = trimmed.takeWhile(c => !c.isWhitespace).toLowerCase
+      val head    = trimmed.takeWhile(c => !c.isWhitespace).toLowerCase
       if !Set("select", "with", "pragma", "explain").contains(head) then
-        (Left(s"refusing to run `$head`: kb query is read-only (SELECT, WITH, PRAGMA, EXPLAIN)"): Either[String, Rows] < (Sync & Abort[Throwable]))
+        (Left(s"refusing to run `$head`: kb query is read-only (SELECT, WITH, PRAGMA, EXPLAIN)"): Either[String, Rows] <
+          (Sync & Abort[Throwable]))
       else
         db.exists.map {
           case false => Left(s"no index at ${KbPath.render(db)} — run `kb index` first")
-          case true =>
+          case true  =>
             Sync.defer {
               val conn = connect(db)
               try
@@ -396,9 +402,9 @@ object KbIndex:
     }
 
   private def readAll(rs: ResultSet): Rows =
-    val md = rs.getMetaData
+    val md   = rs.getMetaData
     val cols = (1 to md.getColumnCount).map(md.getColumnLabel)
-    val buf = collection.mutable.ArrayBuffer.empty[Seq[Option[String]]]
+    val buf  = collection.mutable.ArrayBuffer.empty[Seq[Option[String]]]
     while rs.next() do
       buf += (1 to md.getColumnCount).map { i =>
         Option(rs.getString(i))
@@ -425,7 +431,7 @@ object KbIndex:
     Path.runReadOnly {
       db.exists.map {
         case false => Left(s"no index at ${KbPath.render(db)}")
-        case true =>
+        case true  =>
           for
             built <- Sync.defer {
               val conn = connect(db)
@@ -449,11 +455,12 @@ object KbIndex:
             // Modification times only speak for files that still exist. A deleted document leaves no mtime to compare,
             // so without a count check the index would keep serving it as though it were still there.
             val counts = indexed.filterNot(_ == current).toSeq.map { n =>
-              val verb = if n > current then s"${n - current} document(s) removed since" else s"${current - n} document(s) added since"
+              val verb = if n > current then s"${n - current} document(s) removed since"
+              else s"${current - n} document(s) added since"
               s"($verb the build)"
             }
             built match
-              case None => Left("index has no built_at — rebuild it")
+              case None    => Left("index has no built_at — rebuild it")
               case Some(b) => Right((b, current, stale ++ counts))
       }
     }
@@ -461,7 +468,7 @@ object KbIndex:
   private def staleFiles(kb: Kb, builtAt: Option[Instant]): Seq[String] < (Sync & Abort[Throwable]) =
     Path.runReadOnly {
       builtAt match
-        case None => (Seq.empty[String]: Seq[String] < (Sync & Abort[Throwable]))
+        case None     => (Seq.empty[String]: Seq[String] < (Sync & Abort[Throwable]))
         case Some(at) =>
           Kyo.foreach(Chunk.from(kb.bundles.flatMap(_.allDocs))) { d =>
             d.file.stat.map(st => Option.when(Instant.ofEpochMilli(st.lastModifiedMs).isAfter(at))(kb.rel(d.file)))
@@ -474,9 +481,9 @@ object KbIndex:
     if json then
       ujson.write(
         ujson.Obj(
-          "columns" -> ujson.Arr.from(r.columns.map(ujson.Str(_))),
+          "columns"  -> ujson.Arr.from(r.columns.map(ujson.Str(_))),
           "rowCount" -> r.rows.size,
-          "rows" -> ujson.Arr.from(r.rows.map { row =>
+          "rows"     -> ujson.Arr.from(r.rows.map { row =>
             ujson.Obj.from(r.columns.zip(row).map((c, v) => c -> v.map(ujson.Str(_)).getOrElse(ujson.Null)))
           })
         ),
@@ -488,7 +495,9 @@ object KbIndex:
         (r.columns(i).length +: r.rows.map(_(i).getOrElse("").length)).max.min(70)
       }
       def fmt(cells: Seq[String]) =
-        cells.zip(widths).map((c, w) => (if c.length > w then c.take(w - 1) + "…" else c).padTo(w, ' ')).mkString("  ").stripTrailing()
+        cells.zip(
+          widths
+        ).map((c, w) => (if c.length > w then c.take(w - 1) + "…" else c).padTo(w, ' ')).mkString("  ").stripTrailing()
       val sb = StringBuilder()
       sb ++= fmt(r.columns) + "\n"
       sb ++= widths.map("-" * _).mkString("  ") + "\n"
@@ -500,15 +509,15 @@ object KbIndex:
     if json then
       ujson.write(
         ujson.Obj(
-          "db" -> KbPath.render(db),
+          "db"            -> KbPath.render(db),
           "schemaVersion" -> SchemaVersion,
-          "bundles" -> s.bundles,
-          "docs" -> s.docs,
-          "concepts" -> s.concepts,
-          "links" -> s.links,
-          "headings" -> s.headings,
-          "sources" -> s.sources,
-          "tags" -> s.tags
+          "bundles"       -> s.bundles,
+          "docs"          -> s.docs,
+          "concepts"      -> s.concepts,
+          "links"         -> s.links,
+          "headings"      -> s.headings,
+          "sources"       -> s.sources,
+          "tags"          -> s.tags
         ),
         indent = 2
       ) + "\n"

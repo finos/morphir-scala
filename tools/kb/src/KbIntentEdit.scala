@@ -1,8 +1,9 @@
-/** Writing intent: creating records, moving them between states, and regenerating the grouped index.
-  *
-  * Transitions demand their obligations up front — `release` requires a capability, `cancel` a reason — so the answer
-  * is captured while it is still in your head, rather than surfacing as a check failure days later.
-  */
+/**
+ * Writing intent: creating records, moving them between states, and regenerating the grouped index.
+ *
+ * Transitions demand their obligations up front — `release` requires a capability, `cancel` a reason — so the answer is
+ * captured while it is still in your head, rather than surfacing as a check failure days later.
+ */
 
 import kyo.*
 import java.time.LocalDate
@@ -11,19 +12,20 @@ object KbIntentEdit:
 
   // ------------------------------------------------------- frontmatter edits
 
-  /** Sets or removes top-level scalar frontmatter keys, leaving everything else byte-for-byte alone.
-    *
-    * Only column-zero `key:` lines are considered, so nested structures (`generated:`, `sources:`) are never touched.
-    */
+  /**
+   * Sets or removes top-level scalar frontmatter keys, leaving everything else byte-for-byte alone.
+   *
+   * Only column-zero `key:` lines are considered, so nested structures (`generated:`, `sources:`) are never touched.
+   */
   def setKeys(file: Path, updates: Seq[(String, Option[String])]): Unit < (Sync & Abort[Throwable]) =
     Path.run {
       file.read.map { text =>
         val (rawFm, body) = KbStore.splitFrontmatter(text)
         rawFm match
-          case None => Abort.fail(RuntimeException(s"${KbPath.render(file)} has no frontmatter to edit"))
+          case None     => Abort.fail(RuntimeException(s"${KbPath.render(file)} has no frontmatter to edit"))
           case Some(fm) =>
             val lines = fm.split("\n", -1).toVector
-            var out = lines
+            var out   = lines
             updates.foreach { (key, value) =>
               val idx = out.indexWhere(l => l.startsWith(s"$key:"))
               (idx, value) match
@@ -33,13 +35,13 @@ object KbIntentEdit:
                   // landed between it and its indented children — corrupting the YAML and the provenance with it.
                   val at = out.lastIndexWhere(_.trim.nonEmpty) + 1
                   out = out.take(at) ++ Vector(s"$key: $v") ++ out.drop(at)
-                case (-1, None) => ()
+                case (-1, None)   => ()
                 case (i, Some(v)) => out = out.updated(i, s"$key: $v")
-                case (i, None) =>
+                case (i, None)    =>
                   // Drop the key and any indented continuation beneath it.
                   val end = out.indexWhere(l => l.nonEmpty && !l.startsWith(" "), i + 1) match
                     case -1 => out.length
-                    case n => n
+                    case n  => n
                   out = out.take(i) ++ out.drop(end)
             }
             file.write(s"---\n${out.mkString("\n").stripTrailing()}\n---\n$body")
@@ -63,11 +65,11 @@ object KbIntentEdit:
       today: LocalDate
   ): Either[String, Path] < (Sync & Abort[Throwable]) =
     Path.run {
-      val id = KbIntent.nextId(b)
+      val id   = KbIntent.nextId(b)
       val slug = KbScaffold.slugify(title)
       val file = b.root / s"$id-$slug.md"
       file.exists.map {
-        case true => Left(s"${KbPath.render(file)} already exists")
+        case true  => Left(s"${KbPath.render(file)} already exists")
         case false =>
           val sb = StringBuilder()
           sb ++= "---\n"
@@ -122,7 +124,7 @@ object KbIntentEdit:
 
     val badRef = t.capability.flatMap { raw =>
       DocRef.parse(raw) match
-        case None => Some(s"`$raw` is not `bundle-label:/path.md`")
+        case None      => Some(s"`$raw` is not `bundle-label:/path.md`")
         case Some(ref) => KbIntent.resolveRef(kb, ref)
     }
 
@@ -133,24 +135,24 @@ object KbIntentEdit:
       else
         val (named, candidates) = t.supersededBy match
           case Some(s) => (s, KbIntent.findAll(b, s))
-          case None => (i.supersededBy.getOrElse(""), KbIntent.supersession(b).successors(i))
+          case None    => (i.supersededBy.getOrElse(""), KbIntent.supersession(b).successors(i))
         candidates match
           case Seq(one) => Right(Some(one))
-          case Seq() => Left(s"no intent `$named` in ${b.label}")
-          case many => Left(s"`$named` names ${many.size} intents; give a slug: ${many.map(_.slug).mkString(", ")}")
+          case Seq()    => Left(s"no intent `$named` in ${b.label}")
+          case many     => Left(s"`$named` names ${many.size} intents; give a slug: ${many.map(_.slug).mkString(", ")}")
 
     // Superseding is the only transition that writes OKF's lifecycle keys, so leaving Superseded takes them away again.
     // Otherwise a revived intent would still tell every OKF consumer that it is not current.
     val lifecycle: Seq[(String, Option[String])] = successor.toOption.flatten match
       case Some(s) => Seq("status" -> Some("deprecated"), "superseded_by" -> Some(s.doc.bundlePath))
       case None if i.state.contains(IntentState.Superseded) => Seq("status" -> None, "superseded_by" -> None)
-      case None => Nil
+      case None                                             => Nil
 
     (missing orElse badRef orElse successor.left.toOption) match
       case Some(err) => (Left(err): Either[String, Path] < (Sync & Abort[Throwable]))
-      case None =>
+      case None      =>
         val updates = Seq(
-          "state" -> Some(t.to.toString),
+          "state"       -> Some(t.to.toString),
           "state_since" -> Some(today.toString)
         ) ++
           t.capability.map(c => "capability" -> Some(c)) ++
@@ -161,21 +163,22 @@ object KbIntentEdit:
 
   // ------------------------------------------------------- index generation
 
-  /** Rewrites the intent bundle's index below the marker, grouped by state.
-    *
-    * Generated rather than hand-maintained, which is what stops it rotting — and it is the human-readable answer to
-    * "what is pending, in flight, and no longer valid".
-    */
+  /**
+   * Rewrites the intent bundle's index below the marker, grouped by state.
+   *
+   * Generated rather than hand-maintained, which is what stops it rotting — and it is the human-readable answer to
+   * "what is pending, in flight, and no longer valid".
+   */
   def generateIndex(b: Bundle, today: LocalDate): Boolean < (Sync & Abort[Throwable]) =
     Path.run {
       b.index.file.read.map { text =>
         val normalized = text.replace("\r\n", "\n")
-        val markerAt = normalized.indexOf(KbIntent.Marker)
-        val preamble =
+        val markerAt   = normalized.indexOf(KbIntent.Marker)
+        val preamble   =
           if markerAt >= 0 then normalized.take(markerAt + KbIntent.Marker.length)
           else normalized.stripTrailing() + "\n\n" + KbIntent.Marker
         val generated = renderSections(KbIntent.intents(b), today)
-        val updated = preamble + "\n\n" + generated
+        val updated   = preamble + "\n\n" + generated
         if updated == normalized then false
         else b.index.file.write(updated).andThen(true)
       }
@@ -205,10 +208,10 @@ object KbIntentEdit:
 
   private def heading(st: IntentState): String = st match
     case IntentState.InProgress => "In progress"
-    case IntentState.Backlog => "Backlog"
+    case IntentState.Backlog    => "Backlog"
     case IntentState.Refinement => "In refinement"
-    case IntentState.Released => "Released"
-    case IntentState.Cancelled => "Cancelled"
+    case IntentState.Released   => "Released"
+    case IntentState.Cancelled  => "Cancelled"
     case IntentState.Superseded => "Superseded"
 
   // -------------------------------------------------------------------- init
@@ -225,15 +228,16 @@ object KbIntentEdit:
     Path.run {
       val dir = kbRoot / "bundles" / KbScaffold.slugify(name)
       dir.exists.map {
-        case true => Left(s"${KbPath.render(dir)} already exists")
+        case true  => Left(s"${KbPath.render(dir)} already exists")
         case false =>
           val index = dir / "index.md"
-          val log = dir / "log.md"
-          val sb = StringBuilder()
+          val log   = dir / "log.md"
+          val sb    = StringBuilder()
           sb ++= "---\n"
           sb ++= s"okf_version: \"${KbScaffold.OkfVersion}\"\n"
           sb ++= "title: Intent\n"
-          sb ++= "description: \"Work this project means to do, is doing, or has done — with the reasoning behind it.\"\n"
+          sb ++=
+            "description: \"Work this project means to do, is doing, or has done — with the reasoning behind it.\"\n"
           sb ++= "intent: true\n"
           system.foreach(s => sb ++= s"system: $s\n")
           capabilityBundle.foreach(c => sb ++= s"capability_bundle: $c\n")
@@ -241,8 +245,10 @@ object KbIntentEdit:
           sb ++= "---\n\n"
           sb ++= "# Intent\n\n"
           sb ++= "Work this project means to do, is doing, or has done — with the reasoning behind it.\n\n"
-          sb ++= "Each entry is an Intent: future-tense, with a lifecycle. What the system actually *does* today lives\n"
-          sb ++= "in the capability bundle, in the present tense. Releasing an Intent requires linking the Capability it\n"
+          sb ++=
+            "Each entry is an Intent: future-tense, with a lifecycle. What the system actually *does* today lives\n"
+          sb ++=
+            "in the capability bundle, in the present tense. Releasing an Intent requires linking the Capability it\n"
           sb ++= "produced, which is what keeps the two in step.\n\n"
           sb ++= s"${KbIntent.Marker}\n"
           for

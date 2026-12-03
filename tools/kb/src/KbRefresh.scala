@@ -1,14 +1,15 @@
-/** Bringing derived state back in line with the markdown.
-  *
-  * Two kinds of derived state exist in this knowledge base:
-  *
-  *   - the **markdown indexes**, whose bullets mirror each concept's `description`
-  *   - the **SQLite index**, which is recomputed from the files
-  *
-  * `refresh` reconciles both. It only makes changes that are mechanical — rewriting a bullet to match the
-  * description it is supposed to mirror, or rebuilding a stale database. Adding a missing entry means choosing which
-  * section it belongs under, which is a judgement call, so that is opt-in.
-  */
+/**
+ * Bringing derived state back in line with the markdown.
+ *
+ * Two kinds of derived state exist in this knowledge base:
+ *
+ *   - the **markdown indexes**, whose bullets mirror each concept's `description`
+ *   - the **SQLite index**, which is recomputed from the files
+ *
+ * `refresh` reconciles both. It only makes changes that are mechanical — rewriting a bullet to match the description it
+ * is supposed to mirror, or rebuilding a stale database. Adding a missing entry means choosing which section it belongs
+ * under, which is a judgement call, so that is opt-in.
+ */
 
 import kyo.*
 
@@ -22,11 +23,12 @@ object KbRefresh:
   private def normalize(s: String): String =
     s.trim.stripSuffix(".").replaceAll("\\s+", " ").toLowerCase
 
-  /** Rewrites index bullets whose text has drifted from the concept's `description`.
-    *
-    * Only the trailing description is touched; the link itself is preserved verbatim, so a hand-written link title
-    * survives a refresh.
-    */
+  /**
+   * Rewrites index bullets whose text has drifted from the concept's `description`.
+   *
+   * Only the trailing description is touched; the link itself is preserved verbatim, so a hand-written link title
+   * survives a refresh.
+   */
   def refreshMarkdown(
       kb: Kb,
       addMissing: Boolean,
@@ -41,7 +43,7 @@ object KbRefresh:
   /** The intent bundle's index is generated, not hand-written — that is what stops it drifting from the records. */
   private def refreshIntentIndex(kb: Kb, dryRun: Boolean): Seq[RefreshAction] < (Sync & Abort[Throwable]) =
     KbIntent.findBundle(kb) match
-      case None => (Seq.empty[RefreshAction]: Seq[RefreshAction] < (Sync & Abort[Throwable]))
+      case None    => (Seq.empty[RefreshAction]: Seq[RefreshAction] < (Sync & Abort[Throwable]))
       case Some(b) =>
         val action = RefreshAction(
           RefreshKind.IntentIndexRebuilt,
@@ -51,7 +53,7 @@ object KbRefresh:
         if dryRun then Seq(action)
         else
           KbIntentEdit.generateIndex(b, java.time.LocalDate.now()).map {
-            case true => Seq(action)
+            case true  => Seq(action)
             case false => Seq.empty[RefreshAction]
           }
 
@@ -68,19 +70,19 @@ object KbRefresh:
       (Chunk.empty[RefreshAction]: Chunk[RefreshAction] < (Sync & Abort[Throwable]))
     else
       for
-        fixes <- Kyo.foreach(Chunk.from(b.allIndexes))(fixIndex(kb, b, _, dryRun)).map(_.flattenChunk)
+        fixes   <- Kyo.foreach(Chunk.from(b.allIndexes))(fixIndex(kb, b, _, dryRun)).map(_.flattenChunk)
         missing <- addMissingEntries(kb, b, addMissing, section, dryRun)
       yield fixes ++ missing
 
   private def fixIndex(kb: Kb, b: Bundle, idx: Doc, dryRun: Boolean): Chunk[RefreshAction] < (Sync & Abort[Throwable]) =
     Path.run {
       idx.file.read.map { text =>
-        val lines = text.replace("\r\n", "\n").linesIterator.toVector
+        val lines   = text.replace("\r\n", "\n").linesIterator.toVector
         val actions = collection.mutable.ArrayBuffer.empty[RefreshAction]
         val updated = lines.zipWithIndex.map { (line, i) =>
           KbMarkdown.IndexEntry.findFirstMatchIn(line) match
             case Some(m) =>
-              val dest = m.group(3)
+              val dest    = m.group(3)
               val current = Option(m.group(4)).map(_.trim).getOrElse("")
               if !dest.startsWith("/") then line
               else
@@ -108,7 +110,7 @@ object KbRefresh:
       section: String,
       dryRun: Boolean
   ): Chunk[RefreshAction] < (Sync & Abort[Throwable]) =
-    val linked = b.allIndexes.flatMap(_.links.filter(_.isBundleRelative).map(_.dest.takeWhile(_ != '#'))).toSet
+    val linked  = b.allIndexes.flatMap(_.links.filter(_.isBundleRelative).map(_.dest.takeWhile(_ != '#'))).toSet
     val missing = b.concepts.filterNot(c => linked.contains(c.bundlePath))
     if missing.isEmpty then (Chunk.empty[RefreshAction]: Chunk[RefreshAction] < (Sync & Abort[Throwable]))
     else if !addMissing then
@@ -143,14 +145,24 @@ object KbRefresh:
       case Left(_) =>
         // No index yet, or one without usable metadata: build it.
         if dryRun then Seq(RefreshAction(RefreshKind.IndexRebuilt, KbPath.render(db), "absent"))
-        else KbIndex.build(kb, db).map(s => Seq(RefreshAction(RefreshKind.IndexRebuilt, KbPath.render(db), s"built ${s.docs} docs")))
+        else
+          KbIndex.build(kb, db).map(s =>
+            Seq(RefreshAction(RefreshKind.IndexRebuilt, KbPath.render(db), s"built ${s.docs} docs"))
+          )
       case Right((builtAt, _, stale)) =>
         if stale.isEmpty && !force then
-          (Seq(RefreshAction(RefreshKind.IndexFresh, KbPath.render(db), s"up to date (built $builtAt)")): Seq[RefreshAction] < (Sync & Abort[Throwable]))
+          (Seq(RefreshAction(
+            RefreshKind.IndexFresh,
+            KbPath.render(db),
+            s"up to date (built $builtAt)"
+          )): Seq[RefreshAction] < (Sync & Abort[Throwable]))
         else
           val why = if force then "forced" else s"${stale.size} file(s) changed"
           if dryRun then Seq(RefreshAction(RefreshKind.IndexRebuilt, KbPath.render(db), why))
-          else KbIndex.build(kb, db).map(s => Seq(RefreshAction(RefreshKind.IndexRebuilt, KbPath.render(db), s"rebuilt ${s.docs} docs ($why)")))
+          else
+            KbIndex.build(kb, db).map(s =>
+              Seq(RefreshAction(RefreshKind.IndexRebuilt, KbPath.render(db), s"rebuilt ${s.docs} docs ($why)"))
+            )
     }
 
   // -------------------------------------------------------------- rendering
@@ -159,7 +171,7 @@ object KbRefresh:
     if json then
       ujson.write(
         ujson.Obj(
-          "dryRun" -> dryRun,
+          "dryRun"  -> dryRun,
           "changed" -> actions.count(a => a.kind != RefreshKind.IndexFresh && a.kind != RefreshKind.EntryMissing),
           "actions" -> ujson.Arr.from(actions.map { a =>
             ujson.Obj("kind" -> a.kind.toString, "file" -> a.file, "detail" -> a.detail)
@@ -171,20 +183,21 @@ object KbRefresh:
       val sb = StringBuilder()
       actions.foreach { a =>
         val verb = a.kind match
-          case RefreshKind.DescriptionFixed => if dryRun then "would fix    " else "fixed        "
-          case RefreshKind.EntryAdded => if dryRun then "would add    " else "added        "
-          case RefreshKind.EntryMissing => "missing      "
+          case RefreshKind.DescriptionFixed   => if dryRun then "would fix    " else "fixed        "
+          case RefreshKind.EntryAdded         => if dryRun then "would add    " else "added        "
+          case RefreshKind.EntryMissing       => "missing      "
           case RefreshKind.IntentIndexRebuilt => if dryRun then "would regen  " else "regenerated  "
-          case RefreshKind.IndexRebuilt => if dryRun then "would rebuild" else "rebuilt      "
-          case RefreshKind.IndexFresh => "fresh        "
+          case RefreshKind.IndexRebuilt       => if dryRun then "would rebuild" else "rebuilt      "
+          case RefreshKind.IndexFresh         => "fresh        "
         sb ++= s"$verb ${a.file}\n              ${a.detail}\n"
       }
-      val fixed = actions.count(_.kind == RefreshKind.DescriptionFixed)
-      val added = actions.count(_.kind == RefreshKind.EntryAdded)
+      val fixed   = actions.count(_.kind == RefreshKind.DescriptionFixed)
+      val added   = actions.count(_.kind == RefreshKind.EntryAdded)
       val missing = actions.count(_.kind == RefreshKind.EntryMissing)
       if actions.isEmpty then sb ++= "nothing to refresh\n"
       sb ++= s"\n$fixed description(s) ${if dryRun then "to fix" else "fixed"}"
-      if added > 0 then sb ++= s", $added entr${if added == 1 then "y" else "ies"} ${if dryRun then "to add" else "added"}"
+      if added > 0 then
+        sb ++= s", $added entr${if added == 1 then "y" else "ies"} ${if dryRun then "to add" else "added"}"
       if missing > 0 then sb ++= s", $missing unindexed concept(s)"
       sb ++= "\n"
       sb.toString

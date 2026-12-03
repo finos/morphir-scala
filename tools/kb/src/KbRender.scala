@@ -1,7 +1,8 @@
-/** Rendering for the `kb` commands — text for humans, JSON for machines.
-  *
-  * Takes primitives rather than the CLI option classes, so this stays independent of the caseapp layer.
-  */
+/**
+ * Rendering for the `kb` commands — text for humans, JSON for machines.
+ *
+ * Takes primitives rather than the CLI option classes, so this stays independent of the caseapp layer.
+ */
 
 import kyo.*
 
@@ -15,18 +16,18 @@ object KbRender:
     if json then
       ujson.write(
         ujson.Obj(
-          "root" -> KbPath.render(kb.root),
+          "root"    -> KbPath.render(kb.root),
           "bundles" -> ujson.Arr.from(kb.bundles.map { b =>
             ujson.Obj(
-              "label" -> b.label,
-              "name" -> b.name,
-              "group" -> b.group.map(ujson.Str(_)).getOrElse(ujson.Null),
-              "okfVersion" -> b.okfVersion.map(ujson.Str(_)).getOrElse(ujson.Null),
-              "title" -> b.index.fm.title.map(ujson.Str(_)).getOrElse(ujson.Null),
+              "label"       -> b.label,
+              "name"        -> b.name,
+              "group"       -> b.group.map(ujson.Str(_)).getOrElse(ujson.Null),
+              "okfVersion"  -> b.okfVersion.map(ujson.Str(_)).getOrElse(ujson.Null),
+              "title"       -> b.index.fm.title.map(ujson.Str(_)).getOrElse(ujson.Null),
               "description" -> b.index.fm.description.map(ujson.Str(_)).getOrElse(ujson.Null),
-              "concepts" -> b.concepts.size,
-              "subIndexes" -> b.subIndexes.size,
-              "hasLog" -> b.log.isDefined
+              "concepts"    -> b.concepts.size,
+              "subIndexes"  -> b.subIndexes.size,
+              "hasLog"      -> b.log.isDefined
             )
           })
         ),
@@ -34,20 +35,22 @@ object KbRender:
       ) + "\n"
     else
       val sb = StringBuilder()
-      val w = (kb.bundles.map(_.label.length) :+ 6).max
+      val w  = (kb.bundles.map(_.label.length) :+ 6).max
       sb ++= s"${pad("BUNDLE", w)}  OKF   CONCEPTS  TITLE\n"
       kb.bundles.foreach { b =>
-        sb ++= s"${pad(b.label, w)}  ${pad(b.okfVersion.getOrElse("?"), 4)}  ${pad(b.concepts.size.toString, 8)}  ${b.index.fm.title.getOrElse("")}\n"
+        sb ++=
+          s"${pad(b.label, w)}  ${pad(b.okfVersion.getOrElse("?"), 4)}  ${pad(b.concepts.size.toString, 8)}  ${b.index.fm.title.getOrElse("")}\n"
       }
       sb ++= s"\n${kb.bundles.size} bundle(s), ${kb.bundles.map(_.concepts.size).sum} concept(s)\n"
-      if kb.strays.nonEmpty then sb ++= s"${kb.strays.size} stray markdown file(s) outside any bundle — run `kb check`\n"
+      if kb.strays.nonEmpty then
+        sb ++= s"${kb.strays.size} stray markdown file(s) outside any bundle — run `kb check`\n"
       sb.toString
 
   def listConcepts(kb: Kb, b: Bundle, json: Boolean): String =
     if json then
       ujson.write(
         ujson.Obj(
-          "bundle" -> b.label,
+          "bundle"   -> b.label,
           "concepts" -> ujson.Arr.from(b.concepts.map(conceptJson))
         ),
         indent = 2
@@ -70,28 +73,29 @@ object KbRender:
 
   private def conceptJson(c: Doc): ujson.Obj =
     ujson.Obj(
-      "path" -> c.bundlePath,
-      "file" -> KbPath.render(c.file),
-      "type" -> c.fm.`type`.map(ujson.Str(_)).getOrElse(ujson.Null),
-      "title" -> c.fm.title.map(ujson.Str(_)).getOrElse(ujson.Null),
+      "path"        -> c.bundlePath,
+      "file"        -> KbPath.render(c.file),
+      "type"        -> c.fm.`type`.map(ujson.Str(_)).getOrElse(ujson.Null),
+      "title"       -> c.fm.title.map(ujson.Str(_)).getOrElse(ujson.Null),
       "description" -> c.fm.description.map(ujson.Str(_)).getOrElse(ujson.Null),
-      "status" -> c.fm.status.map(ujson.Str(_)).getOrElse(ujson.Null),
-      "tags" -> ujson.Arr.from(c.fm.tags.map(ujson.Str(_))),
-      "sources" -> ujson.Arr.from(c.fm.sources.map(s => ujson.Str(s.resource)))
+      "status"      -> c.fm.status.map(ujson.Str(_)).getOrElse(ujson.Null),
+      "tags"        -> ujson.Arr.from(c.fm.tags.map(ujson.Str(_))),
+      "sources"     -> ujson.Arr.from(c.fm.sources.map(s => ujson.Str(s.resource)))
     )
 
   // ------------------------------------------------------------------- show
 
   def show(kb: Kb, path: String, bundleHint: Option[String], includeBody: Boolean, json: Boolean): String =
     findDoc(kb, path, bundleHint) match
-      case None if json => ujson.write(ujson.Obj("found" -> false, "query" -> path), indent = 2) + "\n"
-      case None => s"not found: $path\n"
+      case None if json         => ujson.write(ujson.Obj("found" -> false, "query" -> path), indent = 2) + "\n"
+      case None                 => s"not found: $path\n"
       case Some((b, d)) if json =>
         val o = conceptJson(d)
         o("found") = true
         o("bundle") = b.label
         o("kind") = d.kind.toString
-        o("links") = ujson.Arr.from(d.links.map(l => ujson.Obj("dest" -> l.dest, "line" -> l.line, "external" -> l.isExternal)))
+        o("links") =
+          ujson.Arr.from(d.links.map(l => ujson.Obj("dest" -> l.dest, "line" -> l.line, "external" -> l.isExternal)))
         if includeBody then o("body") = d.body
         ujson.write(o, indent = 2) + "\n"
       case Some((b, d)) =>
@@ -143,7 +147,7 @@ object KbRender:
       json: Boolean
   ): String =
     val scope = bundleFilter.flatMap(kb.bundle).map(b => b.concepts.map(b -> _)).getOrElse(kb.concepts)
-    val q = query.map(_.toLowerCase)
+    val q     = query.map(_.toLowerCase)
 
     def metaHit(d: Doc): Boolean = q.forall { needle =>
       Seq(d.fm.title, d.fm.description, d.fm.`type`).flatten.exists(_.toLowerCase.contains(needle)) ||
@@ -181,7 +185,8 @@ object KbRender:
     else
       val sb = StringBuilder()
       matched.foreach { (b, d) =>
-        sb ++= s"${b.label}${d.bundlePath}  [${d.fm.`type`.getOrElse("?")}${d.fm.status.map(s => s", $s").getOrElse("")}]\n"
+        sb ++=
+          s"${b.label}${d.bundlePath}  [${d.fm.`type`.getOrElse("?")}${d.fm.status.map(s => s", $s").getOrElse("")}]\n"
         sb ++= s"  ${d.fm.title.getOrElse(d.displayTitle)} — ${d.fm.description.getOrElse("")}\n"
         val hits = bodyHits(d)
         hits.take(3).foreach((n, l) => sb ++= s"  ${n}: ${l.take(140)}\n")
@@ -199,7 +204,7 @@ object KbRender:
         ujson.Obj(
           "created" -> ujson.Arr.from(r.created.map(p => ujson.Str(KbPath.render(p)))),
           "updated" -> ujson.Arr.from(r.updated.map(p => ujson.Str(KbPath.render(p)))),
-          "notes" -> ujson.Arr.from(r.notes.map(ujson.Str(_)))
+          "notes"   -> ujson.Arr.from(r.notes.map(ujson.Str(_)))
         ),
         indent = 2
       ) + "\n"
