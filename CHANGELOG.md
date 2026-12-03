@@ -34,6 +34,10 @@ a release.
 - `morphir-knowledge-okf` can know paths of the store that are in no bundle (`Knowledge.withOthers`), so a link to them is
   not broken. `Knowledge.pathOf` gives the place of a document in the store, `RulePlan.profiles` gives the profiles of a
   plan, and `Concept.texts` gives the text of any frontmatter key as written.
+- A new artifact, `morphir-knowledge-hosting`, has the operations on a knowledge base that a tool, a desktop or a server
+  needs. It starts with the checks. The host supplies a `KnowledgeReader` (over memory or a disk, or its own) and a
+  `SourceHistory` (over git checkouts, or none) as Kyo capabilities, and a `CheckPlan`. `RecordProfile` has the rules for
+  decision records and intents. It is for the JVM, Scala.js and Scala Native.
 - The advisory rules of `morphir-knowledge-okf` have a new warning, `frontmatter-duplicate-key`. A document with a key
   that is there twice gives one more finding than before.
 

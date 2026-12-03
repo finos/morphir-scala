@@ -1,0 +1,36 @@
+extends: Module
+
+# The disk reader and the git history use kyo.Path and kyo.Command, which import Node modules on Scala.js. The published
+# artifact is NoModule all the same: the linker keeps those imports only in an application that uses them.
+
+object jvm:
+  extends: [build.MorphirJVMModule, build.MorphirPublishModule, build.MorphirKyoCoreMvnDeps]
+  moduleDeps: [build.morphir.knowledge.okf.jvm, build.morphir.prelude.jvm]
+  mvnDeps: !append
+  - io.getkyo::kyo-system
+  object test:
+    extends: [ScalaTests, millbuild.KyoTest, build.MorphirKyoTestMvnDeps]
+
+object js:
+  extends: [build.MorphirJSModule, build.MorphirPublishModule, build.MorphirKyoCoreMvnDeps]
+  moduleDeps: [build.morphir.knowledge.okf.js, build.morphir.prelude.js]
+  mvnDeps: !append
+  - io.getkyo::kyo-system
+  object test:
+    # The tests read the disk and start git, so this application needs Node modules. `browser` has the one that does not.
+    extends:
+    - ScalaJSTests
+    - build.MorphirJSTestNoSourceMap
+    - build.MorphirJSNodeModule
+    - millbuild.KyoTestJS
+    - build.MorphirKyoTestMvnDeps
+
+object native:
+  extends: [build.MorphirNativeModule, build.MorphirPublishModule, build.MorphirKyoCoreMvnDeps]
+  moduleDeps: [build.morphir.knowledge.okf.native, build.morphir.prelude.native]
+  mvnDeps: !append
+  - io.getkyo::kyo-system
+  object test:
+    extends: [ScalaNativeTests, millbuild.KyoTestNative, build.MorphirKyoTestMvnDeps]
+    mvnDeps: !append
+    - org.scala-native::test-interface::0.5.12
