@@ -8,9 +8,9 @@ status: stable
 
 # Knowledge Base Tooling
 
-morphir-scala carries its own knowledge base under `kb/`, and a command-line tool that maintains it. The tool lives in
-`.claude/skills/kb/` and is written in Scala, run through Mill's single-file scripting — no build file, no install
-step.
+morphir-scala carries its own knowledge base under `kb/`, and a command-line tool that maintains it. The sources are the
+module `tools.kb` of the main build, and the launcher is `.claude/skills/kb/kb`. Mill compiles the tool on the first run,
+so there is no install step.
 
 ```bash
 .claude/skills/kb/kb list
@@ -31,10 +31,13 @@ Every command accepts `--json`, and Mill's progress output goes to stderr, so JS
 
 ## How it is built
 
-Scala scripts with `//|` YAML headers declaring their own dependencies. kyo is the standard library — `kyo.Path` for
-paths and file access, `kyo.Command` for subprocesses, kyo-case-app for the CLI. Markdown is parsed with
-commonmark-java and frontmatter with SnakeYAML, so links come from a real parser rather than a regex, and nested
-frontmatter such as `sources` survives intact.
+The check commands use two libraries of this repository. `morphir-knowledge-okf` reads the bundles and has the rules of
+the Open Knowledge Format. `morphir-knowledge-hosting` reads the files, finds the bundles, and has the rules for decision
+records and intents. The tool adds its options, its output, and the house rules of this repository.
+[Decision 0020](/decisions/0020-hosts-share-one-knowledge-hosting-library.md) has the reason for the split.
+
+The other commands still have a loader of their own, with commonmark-java for Markdown and SnakeYAML for frontmatter. kyo
+is the standard library: `kyo.Path` for files, `kyo.Command` for subprocesses, and kyo-case-app for the command line.
 
 ## What it maintains
 
@@ -49,11 +52,12 @@ frontmatter such as `sources` survives intact.
 
 `kb check` is a linter for authors, so it is stricter than an OKF consumer. It reports a `README.md` or an untyped
 `.md` file inside a bundle as an error, although OKF consumers skip such files, and its messages say that the rule is
-repository policy. It reads `stale_after` as an instant, and `--now` or `--date` fixes the instant it compares with.
+repository policy. It reads `stale_after` as an instant, and `--now` or `--date` fixes the instant it compares with. A
+mirrored document is held to a short list of rules only, because nobody here can correct it.
 
-`kb check` validates decision records, and `kb intent check` validates intents. Both require `superseded_by` to be the
-path of a record in the same register, with `status: deprecated`. Both accept a bare record id for one release, with a
-warning.
+`kb check` validates decision records, and `kb intent check` validates the intents of every bundle with `intent: true`.
+Both require `superseded_by` to be the path of a record in the same register, with `status: deprecated`. Both accept a
+bare record id for one release, with a warning.
 
 `kb check` re-reads the markdown and is always current; the index is a snapshot and can be stale. `kb refresh`
 reconciles both kinds of derived state — rewriting index bullets that have drifted from their concept's
@@ -64,4 +68,4 @@ The generated intent index is the clearest case: nobody hand-maintains it, so it
 ## Related
 
 Intent lives in the `intent` bundle. Its lifecycle, and the reasoning behind keeping intent and capability as
-separate documents, are recorded in `kb/CONTEXT.md` and in ADRs 0001 through 0003.
+separate documents, are recorded in `kb/CONTEXT.md` and in decisions 0001 and 0003.

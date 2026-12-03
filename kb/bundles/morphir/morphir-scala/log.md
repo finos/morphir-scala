@@ -1,5 +1,12 @@
 # Log
 
+## 2026-12-02
+
+* **Creation**: Added decisions 0019 and 0020. [The kb tool is a module of the main build](/decisions/0019-the-kb-tool-is-a-module-of-the-main-build.md),
+  which supersedes 0002, and [hosts share one knowledge hosting library](/decisions/0020-hosts-share-one-knowledge-hosting-library.md).
+* **Update**: [Knowledge Base Tooling](/knowledge-base-tooling.md) and [Continuous integration](/continuous-integration.md)
+  describe the tool as a module of the build, with checks from the knowledge libraries.
+
 ## 2026-12-01
 
 * **Update**: Moved the bundle to OKF v0.3. [Knowledge Base Tooling](/knowledge-base-tooling.md) records the v0.3 checks:

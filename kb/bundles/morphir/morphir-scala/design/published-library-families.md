@@ -21,11 +21,13 @@ flowchart LR
     mdCompiler["markdown writers: kyo-ui and scalatags"]
   end
   subgraph knowledgeFam [knowledge]
-    okf["okf model and ingest"]
+    okf["okf model, validation and ingest"]
+    hosting["hosting: checks for any host"]
   end
   mdCore -->|"AST and Compiler algebra"| mdCompiler
   mdCore -->|"bodies"| okf
   gh -->|"issues PRs discussions"| okf
+  okf -->|"documents and rules"| hosting
 ```
 
 **Figure 1:** proposed first skeletons and the dependency edges they use. Markdown splits into a core and a compiler, and only the compiler takes `kyo-ui`. Appkit publishes `SecretStore` at `morphir/appkit`.
@@ -34,7 +36,7 @@ flowchart LR
 
 Kit already exists and means one thing: a bridge to a Scala library Morphir builds on, with no Morphir types, on JVM, JS, and Native. GitHub, markdown, Electron, and Codeium were going to land somewhere. Putting them in kit would empty that rule. Putting them in `contrib/` would hide first-class work in a parking lot. The families in decision 0013 are the place.
 
-The first skeletons exist so GitHub, markdown, and OKF work can proceed in parallel. They compile, test, and mix `MorphirPublishModule`. Tests do not call `api.github.com`. Markdown parses a CommonMark block subset. OKF parses documents and in-memory bundles; it does not yet load `kb/` from disk.
+The first skeletons exist so GitHub, markdown, and OKF work can proceed in parallel. They compile, test, and mix `MorphirPublishModule`. Tests do not call `api.github.com`. Markdown parses a CommonMark block subset. OKF parses documents and in-memory bundles, and the hosting library loads `kb/` from disk.
 
 ## Constraints that stay
 
@@ -123,11 +125,15 @@ Artifact `org.finos.morphir::morphir-knowledge-okf`. Package `morphir.knowledge.
 
 The shared sources hold the OKF model (bundle, concept, frontmatter) and depend on `langkit.markdown` for bodies, which [0033](../../../intent/0033-markdown-compilation.md) narrows to `langkit.markdown.core`; okf parses bodies and does not compile them, so it never pulls in `kyo-ui`. `Concept.parse` parses the whole file under an `MdProfile` that recognizes YAML frontmatter and reads the block off the parsed root; it split the leading fence itself at first, and that split now belongs to the parser. Frontmatter accessors are permissive (`Maybe`). `Bundle.parse` loads from in-memory files; the root `index.md` must carry `okf_version`. GitHub ingest depends on `connector.github` and also lives in shared sources, so it follows the connector onto JS and Native. JVM-only pieces, if any appear, go in `jvm/src`.
 
-The library takes `DocKind`, frontmatter split, and the bundle shape from the kb skill (`KbModel` / `KbStore`). Frontmatter decoding uses Kyo `kyo-schema-yaml`, not a handwritten parser or SnakeYAML. Optional fields use `Maybe`. Snake-case OKF keys such as `okf_version` map onto camelCase fields via `@rename`. `-Yretain-trees` is off by default (opt in with `MorphirRetainTrees`) so `Tag[Maybe[A]]` works; see https://github.com/getkyo/kyo/issues/1883. The library does not take commonmark-java or the check engine. The kb skill does not move in this pass. Switching the skill onto the published library is a later intent.
+The library takes `DocKind`, frontmatter split, and the bundle shape from the kb skill (`KbModel` / `KbStore`). Frontmatter decoding uses Kyo `kyo-schema-yaml`, not a handwritten parser or SnakeYAML. Optional fields use `Maybe`. Snake-case OKF keys such as `okf_version` map onto camelCase fields via `@rename`. `-Yretain-trees` is off by default (opt in with `MorphirRetainTrees`) so `Tag[Maybe[A]]` works; see https://github.com/getkyo/kyo/issues/1883. The library does not take commonmark-java. It has its own validation engine, and the check commands of the kb tool use it through `morphir/knowledge/hosting`. The other commands of the tool still have their own loader.
 
 The MicroKanren-style library now lives at `morphir/knowledge/logic` and publishes as
 `org.finos.morphir::morphir-knowledge-logic` for JVM and Scala.js. Its Scala package remains
 `morphir.knowledge.logic`.
+
+### `morphir/knowledge/hosting`
+
+Artifact `org.finos.morphir::morphir-knowledge-hosting`. Package `morphir.knowledge.hosting`. JVM, JS, and Native. It has the operations on a knowledge base that a host needs, and starts with the checks. A host supplies a `KnowledgeReader` and a `SourceHistory` as Kyo capabilities. The readers over a disk and over git checkouts use `kyo-system`. On Scala.js they need Node, and the reader over memory does not. `RecordProfile` has the rules for decision records and intents. [Decision 0020](/decisions/0020-hosts-share-one-knowledge-hosting-library.md) has the reasons.
 
 ### `morphir/appkit`
 
@@ -160,6 +166,6 @@ Intent 0004 (project intent outward as GitHub issues) stays Cancelled. GitHub in
 2. **Markdown parser.** Full CommonMark (inlines, nested lists, Setext headings) and whether a third-party engine replaces the Morphir-owned subset. The subset is the current production parser, not a compile stub.
 3. **Markdown output fidelity.** Whether kyo-ui's HTML matches the CommonMark fixtures byte for byte, given how exact they are about whitespace, void-tag spelling and entity escaping. Unverified until the spike in [0033](../../../intent/0033-markdown-compilation.md) runs. A large structural divergence would force a spec-exact writer and defeat the single-output-path design.
 4. **Caliban subset workflow.** How the GitHub schema is cut down before codegen (hand-edited SDL, a documents file, or an external subset tool). The first subset is small enough to edit by hand. A tool is not required until the operation set grows.
-5. **OKF fidelity.** Filesystem loading, structural checks, and when the kb skill switches onto this library. Document and in-memory bundle parse now exist.
+5. **OKF fidelity.** When the commands of the kb tool that do not check, such as `index` and `refresh`, switch onto the library. `morphir/knowledge/hosting` loads a knowledge base from a disk and checks it.
 
 A finding that Native HTTP is impossible would reopen the platform half of [decision 0013](/decisions/0013-published-library-families.md), as that record already says.

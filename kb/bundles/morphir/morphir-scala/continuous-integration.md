@@ -191,8 +191,8 @@ VCS-derived milestone and release flow, with no snapshot environment.
 
 ## The knowledge-base job
 
-It needs a JVM and nothing else. The kb skill is a self-contained Mill script, so there is no build file to resolve
-and no mise setup to perform.
+It needs a JVM and nothing else. The kb tool is the module `tools.kb` of the main build, so the job compiles it and the
+knowledge libraries first. It needs no mise setup. The job also tests those libraries against the real knowledge base.
 
 Provenance checks are skipped with `--no-provenance`. They compare commit-pinned sources against reference checkouts
 under `.refs/`, which is gitignored and therefore absent on a runner; running them there would report every source as

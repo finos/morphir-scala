@@ -168,8 +168,10 @@ morphir-scala/
 │   ├── kit/                 # Kits: extensions and bridges per upstream library (e.g. kit/kyo)
 │   ├── connector/           # External-system clients (e.g. connector/github)
 │   ├── appkit/              # Host-application integrations (SecretStore; electron and codeium later)
-│   ├── knowledge/           # Knowledge libraries: logic programming and OKF
+│   ├── knowledge/           # Knowledge libraries: logic programming, OKF and its hosting
 │   └── langkit/             # Language toolkits: shared core, tree query DSL, Elm, markdown, itest
+├── tools/                   # Tools of this repository, which are not published
+│   └── kb/                  # The kb command; its launcher is .claude/skills/kb/kb
 ├── kb/                      # Knowledge base root
 │   └── bundles/             # Open Knowledge Format (OKF) knowledge bundles
 └── .config/mise/            # Mise task definitions

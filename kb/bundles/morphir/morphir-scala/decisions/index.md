@@ -18,6 +18,7 @@ past-tense and answers *why is it shaped this way*. See
 
 * [Released intent stays; capabilities are separate documents](/decisions/0001-released-intent-stays-capabilities-are-separate.md) - Intent records are never moved on release; a Released intent must link to a separate present-tense Capability document.
 * [Intent tooling lives in the kb skill](/decisions/0002-intent-tooling-lives-in-the-kb-skill.md) - Intent management is implemented as `kb intent …` subcommands inside the kb skill, not as a separate skill with its own code.
+* [The kb tool is a module of the main build](/decisions/0019-the-kb-tool-is-a-module-of-the-main-build.md) - The sources of the kb command are the Mill module `tools.kb`, so the tool can use the knowledge libraries of this repository; the launcher stays in the kb skill.
 * [Two identifier schemes for intent, deliberately](/decisions/0003-two-identifier-schemes-for-intent.md) - Documents are addressed as `bundle-label:/path.md` and published software by Package URL; neither scheme is legacy.
 * [Decision Records are a third register in the knowledge base](/decisions/0004-decision-records-are-a-third-register.md) - Architectural decisions are recorded as `type: Decision Record` concepts that are superseded rather than edited, alongside Intent and Capability.
 
@@ -47,3 +48,4 @@ past-tense and answers *why is it shaped this way*. See
 ## Published libraries
 
 * [Published library families are kit, connector, appkit, langkit, and knowledge](/decisions/0013-published-library-families.md) - Kit wraps Scala libraries, connector wraps external systems, appkit hosts Morphir in an application, and knowledge holds OKF; kit and connector both compile for JVM, JS, and Native.
+* [Hosts share one knowledge hosting library](/decisions/0020-hosts-share-one-knowledge-hosting-library.md) - The operations on a knowledge base are in the published library morphir-knowledge-hosting, and each host supplies its access to files and repositories as Kyo capabilities.
