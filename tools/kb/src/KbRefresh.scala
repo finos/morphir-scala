@@ -69,10 +69,6 @@ object KbRefresh:
   /** A bullet that starts with a link: the bullet with its link, the destination, and the text after it. */
   private val Entry = raw"^(\s*[-*+]\s+\[[^\]]*\]\(<?([^)\s>]+)>?(?:\s+[^)]*)?\))(.*)$$".r
 
-  /** Whether a line belongs to the bullet above it. */
-  private def continues(line: String): Boolean =
-    line.trim.nonEmpty && line.head.isWhitespace && !line.trim.matches(raw"(?:[-*+]|\d+[.)])\s.*")
-
   /** @param lines where the entries with another text are, counted from 1 */
   private def fixIndex(
       kb: Kb,
@@ -86,7 +82,8 @@ object KbRefresh:
       Path.run {
         idx.file.read.map { text =>
           val all   = Chunk.from(text.replace("\r\n", "\n").linesIterator)
-          val fixes = Chunk.from(lines.toSeq.sorted).flatMap(number => fix(b, idx, all, number).toList)
+          val items = KbListItem.in(all.mkString("\n"))
+          val fixes = Chunk.from(lines.toSeq.sorted).flatMap(number => fix(b, idx, all, items, number).toList)
           val fixed = fixes.reverse.foldLeft(all)((current, fix) =>
             current.take(fix.number - 1) ++ Chunk(fix.line) ++ current.drop(fix.number - 1 + fix.length)
           )
@@ -101,9 +98,11 @@ object KbRefresh:
   /** The new text of an entry, which can have been on several lines. */
   private final case class Fix(number: Int, length: Int, line: String, detail: String)
 
-  private def fix(b: Bundle, idx: Doc, lines: Chunk[String], number: Int): Option[Fix] =
+  private def fix(b: Bundle, idx: Doc, lines: Chunk[String], items: Chunk[KbListItem], number: Int): Option[Fix] =
     lines.lift(number - 1).collect { case Entry(entry, destination, rest) =>
-      val more = lines.drop(number).takeWhile(continues)
+      // Only the paragraph is the text of the entry. The other blocks of its item stay.
+      val end  = items.find(_.first == number).flatMap(_.paragraphEnd.toOption).getOrElse(number)
+      val more = lines.slice(number, end)
       for
         target <- KbStore.resolveLink(idx, LinkRef("", destination, number))
         path = KbPath.render(target)

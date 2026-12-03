@@ -168,6 +168,7 @@ it. It uses two libraries of this repository, so a change to a rule goes where t
 | `KbScaffold.scala` | Bundle and concept creation, index and log editing |
 | `KbIndex.scala` | SQLite schema, index build, and query surface |
 | `KbRefresh.scala` | Reconciling derived state — index bullets and the database |
+| `KbListItem.scala` | Where the items of a list are in a file, for edits of an index |
 | `KbSync.scala` | Vendoring an upstream repository: manifest, lockfile, frontmatter injection and projection |
 | `KbIntent.scala` | Intent model, lifecycle states and kinds |
 | `KbIntentEdit.scala` | Creating intent, transitions, generated intent index |

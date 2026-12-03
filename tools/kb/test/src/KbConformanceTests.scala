@@ -230,6 +230,37 @@ class KbConformanceTests extends Test[Any]:
           text
         )
       }
+    "replaces only the paragraph of an entry, and keeps the other blocks of its list item (regression)" in
+      refreshed(
+        "index.md" -> index(
+          "# Demo\n\n* [A](/a.md) - Old.\n  > Important.\n* [B](/b.md) - Old\nwords.\n* [C](/c.md) - Old\n  words.\n" +
+            "  ```text\n  code\n  ```\n* [D](/d.md) - Old.\n  # Heading\n"
+        ),
+        "a.md" -> concept("A"),
+        "b.md" -> concept("B"),
+        "c.md" -> concept("C"),
+        "d.md" -> concept("D")
+      ).map { (actions, found, text) =>
+        assert(found.isEmpty, s"got $found")
+        assert(actions.length == 4)
+        assert(
+          text.contains(
+            "* [A](/a.md) - Text.\n  > Important.\n* [B](/b.md) - Text.\n* [C](/c.md) - Text.\n" +
+              "  ```text\n  code\n  ```\n* [D](/d.md) - Text.\n  # Heading\n"
+          ),
+          text
+        )
+      }
+    "adds an entry after the last one, also when that one continues without an indent" in
+      refreshed(
+        "index.md" -> index("# Demo\n\n## Orientation\n\n* [A](/a.md) - Some\ntext.\n"),
+        "a.md"     -> concept("A").replace("description: Text.", "description: Some text."),
+        "b.md"     -> concept("B")
+      ).map { (actions, found, text) =>
+        assert(found.isEmpty, s"got $found")
+        assert(actions.map(_.kind) == Seq(RefreshKind.EntryAdded))
+        assert(text.endsWith("* [A](/a.md) - Some\ntext.\n* [B](/b.md) - Text.\n"), text)
+      }
   }
 
   "a pinned source" - {
