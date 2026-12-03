@@ -14,7 +14,7 @@ mechanical parts of following them.
 
 ## The `kb` command
 
-Everything runs through the launcher in this directory. It wraps Mill's single-file Scala scripting — no build file,
+Everything runs through the launcher in this directory. It starts the module `tools.kb` of the main build, so there is
 no install step. The first run resolves dependencies and compiles; later runs are incremental.
 
 ```bash
@@ -147,62 +147,50 @@ concepts assert — the thing that actually matters in a knowledge base — cann
 - Sub-directory `index.md` files carry **no frontmatter**, and neither does a `log.md` at any level.
 - Index bullets mirror the target concept's `description`. Changing one means changing the other.
 
-## Working on the skill itself
+## Working on the tool itself
 
-The scripts are Scala, run through Mill's single-file mode. Each file declares its own dependencies in a `//|` YAML
-header; `kb.scala` is the entry point and names the others in `moduleDeps`.
+The tool is the module `tools.kb` of the main build, in [`tools/kb`](../../../tools/kb/), and `kb` in this directory starts
+it. It uses two libraries of this repository, so a change to a rule goes where the rule is:
 
-| File | Holds |
+| Where | Holds |
+| ----- | ----- |
+| [`morphir/knowledge/okf`](../../../morphir/knowledge/okf/README.md) | The OKF documents, links and rules, and registers as data |
+| [`morphir/knowledge/hosting`](../../../morphir/knowledge/hosting/README.md) | Reading a knowledge base, and the rules for decisions and intents |
+| `tools/kb` | The commands, their output, and the house rules of this repository |
+
+| File in `tools/kb/src` | Holds |
 | ---- | ----- |
 | `kb.scala` | kyo-case-app command definitions and CLI plumbing |
-| `KbModel.scala` | Pure domain model — bundles, docs, frontmatter, path arithmetic |
-| `KbStore.scala` | Loading and parsing: frontmatter via SnakeYAML, bodies via commonmark-java |
-| `KbCheck.scala` | The check catalogue |
+| `KbCheck.scala` | The rules and severities of `kb check` and `kb intent check`, and their output |
+| `KbPolicy.scala` | The house rules, such as figure captions |
+| `KbModel.scala` | Pure domain model of the other commands — bundles, docs, frontmatter, path arithmetic |
+| `KbStore.scala` | Loading and parsing for the other commands: frontmatter via SnakeYAML, bodies via commonmark-java |
 | `KbScaffold.scala` | Bundle and concept creation, index and log editing |
 | `KbIndex.scala` | SQLite schema, index build, and query surface |
 | `KbRefresh.scala` | Reconciling derived state — index bullets and the database |
+| `KbListItem.scala` | Where the items of a list are in a file, for edits of an index |
 | `KbSync.scala` | Vendoring an upstream repository: manifest, lockfile, frontmatter injection and projection |
-| `KbIntent.scala` | Intent model, lifecycle states, kinds and checks |
+| `KbIntent.scala` | Intent model, lifecycle states and kinds |
 | `KbIntentEdit.scala` | Creating intent, transitions, generated intent index |
-| `KbDecision.scala` | Decision Record model, supersession checks and rendering |
-| `KbTests.scala` | The kyo-test suites — run them with `mise run kb:test` |
+| `KbDecision.scala` | Decision Record model and rendering |
 | `KbRender.scala` | Text and JSON rendering |
 
+Only the check commands use the knowledge libraries today. The other commands have the older loader of `KbStore.scala`.
+
 kyo is the standard library here: `kyo.Path` for paths and file access, `kyo.Command` for subprocesses, kyo-case-app
-for the CLI. JDBC sits inside `Sync.defer` at the edge, as everything else effectful does. Build state lands in
-`out/`, which is gitignored.
+for the CLI. JDBC sits inside `Sync.defer` at the edge, as everything else effectful does.
 
-Compile without running:
-
-```bash
-.claude/skills/kb/mill compile kb.scala
-```
-
-Run the tests:
+Compile without running, and run the tests:
 
 ```bash
+./mill tools.kb.jvm.compile
 mise run kb:test
 ```
 
-The suites use **kyo-test** — the same framework `langkit` and `kit` use. Mill's script mode
-exposes no test module (`mill test <script>` does not resolve), so the suite runs through kyo-test's own CLI runner
-as the script's `mainClass`, with `//| resources: [test-resources]` putting the ServiceLoader registry on the
-classpath.
-
-**A new suite must be listed in `test-resources/META-INF/services/kyo.test.Test` or it will never run.** Discovery is
-ServiceLoader-only and the runner takes no suite arguments, so an omission does not fail — it silently skips, leaving
-CI green over untested code.
-
-That is too quiet to leave to documentation, so `KbMetaSpec` asserts that the registry and the suites defined in
-`KbTests.scala` agree, and names the offender when they do not. The note above is a courtesy; the check is the
-guarantee.
+The suites use **kyo-test**, as the library modules do, and Mill finds them.
 
 `KbCommandSpec` starts the real command in a subprocess. The other suites call the functions behind the commands, so
 they cannot see a command that is wired up wrongly. `kb check` once exited 0 without checking anything that way.
 
 Cases named *regression* pin behaviour that was once wrong. Add one whenever a bug is found, rather than only fixing
 it.
-
-One caveat worth knowing if you extend the scripts: inside Mill's script sandbox, `os.Path` values built from an
-environment variable and those returned by `os.list` can render identically yet compare unequal. `kyo.Path` is a
-value over its segments and does not have that problem — which is why the scripts use it throughout.

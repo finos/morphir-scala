@@ -9,8 +9,8 @@ metadata:
 # intent — Managing What the Project Means to Do
 
 This skill is the process; the mechanics live in the `kb` skill. Every command below is `.claude/skills/kb/kb intent
-…`. There is no separate implementation — see [decision 0002](../../../kb/bundles/morphir/morphir-scala/decisions/0002-intent-tooling-lives-in-the-kb-skill.md)
-for why, and do not try to split them without reading it first.
+…`. There is no separate implementation, because intents are records of the same knowledge base — see
+[decision 0019](../../../kb/bundles/morphir/morphir-scala/decisions/0019-the-kb-tool-is-a-module-of-the-main-build.md).
 
 ```bash
 .claude/skills/kb/kb intent list --open
@@ -129,10 +129,15 @@ Anything more involved goes through SQL against the `v_intent` view:
 .claude/skills/kb/kb intent check
 ```
 
+It checks every bundle whose root index has `intent: true`.
+
 Errors are unmet obligations — a Released record with no Capability, a Cancelled one with no reason, a `superseded_by`
 naming nothing. Warnings are staleness: an Intent sitting in Refinement or InProgress past the bundle's
 `stale_after_days` is the honest signal that nobody is working on it. Move it on, or move it back to Backlog and say
 so.
+
+`intent-duplicate-id` is a warning that two intents have the same number. Two branches can each take the next one, so
+write the successor of an intent as a path and not as an id.
 
 Backlog is deliberately never stale. A backlog is *meant* to sit.
 

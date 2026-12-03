@@ -2,10 +2,11 @@
 type: Decision Record
 title: Intent tooling lives in the kb skill
 description: "Intent management is implemented as `kb intent …` subcommands inside the kb skill, not as a separate skill with its own code."
-state: Accepted
+state: Superseded
 decided: 2026-07-28
 tags: [kb, intent, mill, tooling]
-status: stable
+status: deprecated
+superseded_by: /decisions/0019-the-kb-tool-is-a-module-of-the-main-build.md
 ---
 
 # 0002 — Intent tooling lives in the kb skill

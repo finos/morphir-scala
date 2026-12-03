@@ -580,6 +580,12 @@ starts with a link counts, and the link can be relative. The hint no longer has 
 drift, and an entry with a relative link is compared too.</td></tr>
 <tr><td><code>concept-missing-type</code></td><td>a file without <code>type</code> also gives
 <code>concept-not-indexed</code></td><td>only this one, because such a file is not a concept</td></tr>
+<tr><td><code>concept-missing-type</code> in a mirror</td><td>a file without a frontmatter block gives
+<code>concept-no-frontmatter</code></td><td><code>concept-missing-type</code>, because the import writes the block</td></tr>
+<tr><td><code>figure-caption-missing</code>, <code>figure-number-out-of-sequence</code></td><td>a line with only an image,
+also in the middle of a paragraph. A fence of tildes is not seen. The line is the end of the figure.</td><td>a
+<code>mermaid</code> block of any kind, or a paragraph that starts with an image and has nothing else except a caption. The
+line is the start of the figure.</td></tr>
 <tr><td><code>subindex-has-frontmatter</code>, <code>log-has-frontmatter</code></td><td>also for frontmatter that is not
 YAML, next to <code>frontmatter-invalid</code></td><td>only <code>frontmatter-invalid</code> until the YAML is correct</td></tr>
 <tr><td><code>stray-markdown</code> and all rules about documents</td><td>files under a path segment that starts with
@@ -588,6 +594,10 @@ YAML, next to <code>frontmatter-invalid</code></td><td>only <code>frontmatter-in
 stray</td><td>the bundle is found, and the error is reported</td></tr>
 <tr><td><code>intent-*</code></td><td>only the first bundle with <code>intent: true</code></td><td>every such bundle. The
 repository has one.</td></tr>
+<tr><td>A knowledge base without <code>bundles/</code></td><td><code>no findings</code>, and the command
+succeeds</td><td>the command fails and names the directory</td></tr>
+<tr><td><code>source-*</code></td><td>only for a URL with a path after the commit</td><td>also for
+<code>…/tree/&lt;commit&gt;</code> without one</td></tr>
 <tr><td><code>source-commit-drift</code></td><td>also for a directory that is not a git checkout</td><td>only for a
 checkout</td></tr>
 <tr><td><code>superseded-by-not-deprecated</code></td><td>records only</td><td>every authored concept</td></tr>

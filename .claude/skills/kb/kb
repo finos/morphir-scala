@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # kb — knowledge base management for the Morphir knowledge base under kb/.
 #
-# Thin wrapper over Mill's single-file scripting. Mill resolves dependencies and compiles kb.scala on first run;
-# subsequent runs are incremental. Progress output goes to stderr, so `--json` on stdout stays clean and pipeable.
+# Thin wrapper over the module `tools.kb` of the main build. Mill compiles it on the first run; later runs are
+# incremental. Progress output goes to stderr, so `--json` on stdout stays clean and pipeable. It runs from the root of
+# the repository, so a relative path in an option starts there.
 set -euo pipefail
 DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-cd "$DIR"
-exec "$DIR/mill" --ticker false kb.scala "$@"
+cd "$DIR/../../.."
+exec ./mill --ticker false tools.kb.jvm.run "$@"

@@ -38,8 +38,8 @@ kb/bundles/<bundle-slug>/
   conformant. Repository policy is stricter: `kb check` reports an authored file like that as an error, because here it
   is nearly always a concept that lost its frontmatter.
 - A file whose name does not end in `.md` is an **asset**. A link, an image or a path field may point to it.
-- OKF excludes files and directories whose names start with `.` from the bundle. `kb check` does not skip them, so do
-  not put `.md` files there.
+- OKF excludes files and directories whose names start with `.` from the bundle. `kb check` does not read them either,
+  so nothing checks a `.md` file there. Do not put one there.
 - `index.md` and `log.md` are reserved filenames outside a mirrored subtree. Do not use them for concepts.
 - Subdirectories nest freely; depth is a modelling choice, not a spec constraint.
 
@@ -169,8 +169,8 @@ status: deprecated
 superseded_by: /publishing-ir.md
 ```
 
-OKF consumers read `superseded_by` only with `status: deprecated`. In the intent and decision registers, the checks
-report an error when `superseded_by` is set without `status: deprecated`, or when the path names no record of the same
+OKF consumers read `superseded_by` only with `status: deprecated`, so `kb check` reports an error when a concept has it
+without `status: deprecated`. In the intent and decision registers, the path must also name a record of the same
 register. `kb check` covers decisions, and `kb intent check` covers intents.
 
 `stale_after` is an instant. The concept is stale from that instant on, which means that somebody must check it again.
@@ -186,7 +186,7 @@ instant that it compares with.
 
 OKF allows other keys. Name a new one `x-<producer>-<name>`, for example `x-morphir-owner`, because no OKF version will
 define a key that starts with `x-`. `kb check` reports any other key that neither OKF nor the registers define, at info
-level.
+level. A key that is there twice is an error, because only the last value counts.
 
 ### Body
 
@@ -219,7 +219,7 @@ the same work. Picking the wrong one is the most common modelling mistake here.
 | Capability | `Capability` | present | no | what does the system do |
 | Decision Record | `Decision Record` | past | terminal only | why is it shaped this way |
 
-- **Intent** lives in the bundle whose index carries `intent: true`, is numbered `NNNN-slug.md`, and its lifecycle
+- **Intent** lives in a bundle whose index carries `intent: true`, is numbered `NNNN-slug.md`, and its lifecycle
   obligations are enforced by `kb intent check` — most importantly, releasing requires linking the Capability it
   produced.
 - **Capability** is plain prose with no extra schema. It is either true or stale.
@@ -230,6 +230,9 @@ the same work. Picking the wrong one is the most common modelling mistake here.
 The distinction that most often needs care is **Decision Record vs Design Note**. A Design Note is updated as
 understanding improves — that is what makes it useful. A Decision Record must not be. If the document should change
 when you learn more, it is a Design Note.
+
+An id can also have a prefix that the root index of the bundle registers in `record_prefixes`, as in `UI-0002-slug.md`. Only
+the check commands support that today, so no bundle registers one yet.
 
 Full guidance: [`.claude/skills/kb/references/decisions.md`](../.claude/skills/kb/references/decisions.md), and the
 reasoning in [decision 0004](./bundles/morphir/morphir-scala/decisions/0004-decision-records-are-a-third-register.md).
@@ -278,8 +281,10 @@ anything in it.
 * [Publishing a Morphir IR from Elm sources](/publishing-ir.md) - End-to-end steps for turning an Elm model into a published Morphir IR artifact.
 ```
 
+- An entry is a bullet that starts with a link. A link in a sentence is not one, so `kb check` still reports a concept that
+  only a sentence names.
 - Entry descriptions should match the target concept's `description` frontmatter. When you change a `description`,
-  update the index entries that mirror it.
+  run `kb refresh markdown`, which updates the index entries that mirror it.
 
 ## Log files
 

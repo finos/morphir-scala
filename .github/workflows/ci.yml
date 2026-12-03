@@ -141,13 +141,11 @@ jobs:
           # One cache for the jobs that resolve the same Mill and library dependencies. Keyed
           # per job, each wrote its own ~550 MB copy, and the copies filled the 10 GB cache limit.
           job: base
-      # The kb skill is a self-contained Mill script; it needs a JVM and nothing else.
-      # Provenance checks are skipped: they compare against reference checkouts under
-      # .refs/, which is gitignored and therefore absent on a runner.
-      # Mill resolves its workspace from the working directory, so this must run from the skill directory —
-      # invoking the launcher from the repo root picks up the root build instead and resolves nothing.
-      - name: Test the kb skill
-        run: cd .claude/skills/kb && ./mill --ticker false KbTests.scala
+      # The kb tool is the module `tools.kb` of the main build, on the knowledge libraries. This job needs a JVM and
+      # nothing else. Provenance checks are skipped: they compare against reference checkouts under .refs/, which is
+      # gitignored and therefore absent on a runner.
+      - name: Test the kb tool
+        run: ./mill --ticker false tools.kb.jvm.test
       - name: Check knowledge base and intent
         run: |
           .claude/skills/kb/kb check --no-provenance

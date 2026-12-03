@@ -290,8 +290,9 @@ The model, the rule names and the default severities are those of `pkgs/okf` in
 
 ## Other modules
 
-The kb skill (`.claude/skills/kb`) does not use this library. It has its own SnakeYAML-backed model. This module decodes
-frontmatter with Kyo's `kyo-schema` and `kyo-schema-yaml`.
+[`morphir/knowledge/hosting`](../hosting/README.md) reads a knowledge base from a disk or another source and checks it with
+this library. The check commands of the kb tool (`tools/kb`) use it. The other commands of that tool have their own
+SnakeYAML-backed model. This module decodes frontmatter with Kyo's `kyo-schema` and `kyo-schema-yaml`.
 
 The sibling `morphir/knowledge/logic` module provides MicroKanren-style logic programming and is unrelated to OKF.
 
