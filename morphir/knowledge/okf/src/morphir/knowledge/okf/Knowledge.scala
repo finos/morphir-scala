@@ -14,12 +14,27 @@ final case class Placed(label: BundleLabel, root: StorePath, bundle: Bundle) der
   def key(document: Concept): DocKey = DocKey(label, document.path)
 
 /**
+ * Files and directories of a store that belong to no bundle, such as `AGENTS.md` or `docs`.
+ *
+ * mission-control has a resolver function for this, which a graph calls for each link. Here the caller names the paths,
+ * because a rule must not do I/O.
+ */
+final case class OtherPaths(files: Set[StorePath] = Set.empty, directories: Set[StorePath] = Set.empty) derives CanEqual
+
+object OtherPaths:
+
+  val empty: OtherPaths = OtherPaths()
+
+/**
  * A set of bundles in one store, and the Markdown files that belong to no bundle.
  *
  * mission-control has the same type, and finds the bundles in a file tree. Here the caller places them and names the
  * strays, because the library does no I/O.
+ *
+ * @param others
+ *   the other paths of the store that exist. A link to one of them is not broken, and no rule checks them.
  */
-final class Knowledge private (val bundles: Chunk[Placed], val strays: Chunk[StorePath]):
+final class Knowledge private (val bundles: Chunk[Placed], val strays: Chunk[StorePath], val others: OtherPaths):
 
   private val byLabel: Map[BundleLabel, Placed] = bundles.map(placed => (placed.label, placed)).toMap
 
@@ -31,6 +46,14 @@ final class Knowledge private (val bundles: Chunk[Placed], val strays: Chunk[Sto
   /** The document at `key`. It is absent for a document that could not be read. See [[invalidDocuments]]. */
   def document(key: DocKey): Maybe[Concept] = bundle(key.bundle).flatMap(_.bundle.document(key.path))
 
+  /**
+   * Where a document is in the store. It is absent when no bundle here has the label. Nothing says that a file exists.
+   */
+  def pathOf(key: DocKey): Maybe[StorePath] = bundle(key.bundle).flatMap(_.root.resolve(key.path))
+
+  /** The same bundles and strays, in a store that also has these paths, in place of the ones that it had before. */
+  def withOthers(others: OtherPaths): Knowledge = new Knowledge(bundles, strays, others)
+
   /** Every readable document of every bundle: concepts, indexes, logs and the other Markdown files. */
   def documents: Chunk[(Placed, Concept)] = each(_.documents)
 
@@ -41,7 +64,7 @@ final class Knowledge private (val bundles: Chunk[Placed], val strays: Chunk[Sto
   def invalidDocuments: Chunk[(Placed, InvalidDocument)] = each(_.invalid)
 
   /** Only the bundle with this label, for a rule that must see no other documents. */
-  private[okf] def only(label: BundleLabel): Knowledge = new Knowledge(bundle(label).toChunk, Chunk.empty)
+  private[okf] def only(label: BundleLabel): Knowledge = new Knowledge(bundle(label).toChunk, Chunk.empty, others)
 
   private def each[A](select: Bundle => Chunk[A]): Chunk[(Placed, A)] =
     bundles.flatMap(placed => select(placed.bundle).map(item => (placed, item)))
@@ -58,4 +81,4 @@ object Knowledge:
     }
     problems.headMaybe match
       case Present(problem) => Result.fail(problem)
-      case Absent           => Result.succeed(new Knowledge(bundles, strays))
+      case Absent           => Result.succeed(new Knowledge(bundles, strays, OtherPaths.empty))

@@ -18,6 +18,7 @@ private[okf] object DocumentRules:
     warning("stale-after-malformed")(staleAfterMalformed),
     warning("superseded-by-not-deprecated")(supersededByNotDeprecated),
     warning("duplicate-title")(duplicateTitle),
+    warning("frontmatter-duplicate-key")(duplicateKey),
     info("frontmatter-unknown-key")(unknownKey)
   )
 
@@ -80,6 +81,18 @@ private[okf] object DocumentRules:
         when(other != key)(Issue.at(key, s"the title `$title` is also used by ${other.path}"))
       }
     }
+
+  private def duplicateKey(context: ValidationContext): Chunk[Issue] =
+    context.knowledge.documents.flatMap((placed, document) =>
+      DuplicateKey.of(document).map { duplicate =>
+        val where = duplicate.in.map(outer => s" in `$outer`").getOrElse("")
+        Issue.at(
+          placed.key(document),
+          s"the key `${duplicate.key}` is there more than one time$where, and only the last value counts",
+          keyLine(document, duplicate.in.getOrElse(duplicate.key))
+        )
+      }
+    )
 
   private def unknownKey(context: ValidationContext): Chunk[Issue] =
     context.knowledge.concepts.flatMap { (placed, concept) =>

@@ -70,6 +70,12 @@ final class RulePlan private (
     val config: ValidationConfig
 ):
 
+  /**
+   * The profiles of all layers, in order, with one for each rule pack. A caller that gives them to [[Bundle.load]] and
+   * [[Graph.build]] gets the documents and the links that a validation with this plan sees.
+   */
+  def profiles: Chunk[Profile] = merged.profiles
+
   /** The rules for a bundle without its own layer, and for a subject outside every bundle. */
   def defaults: EffectiveRules = merged.defaults
 

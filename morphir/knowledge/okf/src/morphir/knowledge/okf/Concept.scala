@@ -59,6 +59,14 @@ final case class Concept(
       (key, Concept.lineInFile(line))
     )
 
+  /**
+   * The text of a top-level frontmatter key as written, or the texts in its list, whether OKF defines the key or not.
+   *
+   * `created: 2026-07-28` gives `2026-07-28`, and `supersedes: [0002]` gives `0002`. A null value, an empty text and an
+   * absent key give no text. A mapping, and a list in a list, has none.
+   */
+  def texts(key: FieldKey): Chunk[String] = FieldValues.texts(this, key)
+
   /** Every top-level frontmatter key with its value as written, for a rule that names the key. */
   private[okf] lazy val fields: Map[String, YamlValue] = FieldValues.read(this)
 

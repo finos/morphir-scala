@@ -39,7 +39,7 @@ final case class Edge(
   /** The line in the file of the link, or of the frontmatter key. */
   def line: Maybe[Int] = link.line
 
-  /** Whether the target is nothing that the [[Knowledge]] holds. OKF allows such a link (§6.1). */
+  /** Whether the target is nothing that the [[Knowledge]] knows. OKF allows such a link (§6.1). */
   def isBroken: Boolean =
     target match
       case Target.Missing(_) => true
@@ -49,8 +49,8 @@ final case class Edge(
  * The directed graph of the links of a [[Knowledge]] (OKF v0.3 §6.4). It is immutable, and [[Graph.build]] makes every
  * edge one time.
  *
- * mission-control has the same type. Its `Graph::build` also takes a resolver that knows other files. Here only the
- * files of the [[Knowledge]] exist, so a link to any other file of the store is broken.
+ * mission-control has the same type. Its `Graph::build` also takes a resolver that knows other files. Here the
+ * [[Knowledge]] knows them, see [[Knowledge.withOthers]]. A link to any other path of the store is broken.
  */
 final class Graph private (
     knowledge: Knowledge,

@@ -88,6 +88,27 @@ class ReadmeTests extends Test[Any]:
       )
     )
 
+  val adr = Map(
+    "index.md"              -> "---\nokf_version: \"0.3\"\nrecord_prefixes: {UI: Screens}\n---\n\n# Decisions\n",
+    "0001-use-csv.md"       -> "---\ntype: Decision Record\nstate: Superseded\nsuperseded_by: /0002-use-yaml.md\n---\n",
+    "0002-use-yaml.md"      -> "---\ntype: Decision Record\nstate: Accepted\n---\n",
+    "UI-0001-local-host.md" -> "---\ntype: Decision Record\nstate: Accepted\n---\n"
+  )
+
+  val records: Result[OkfError, BundleRecords] =
+    for
+      register <- Register.of(
+        name = "decisions",
+        conceptType = "Decision Record",
+        states = Chunk("Proposed", "Accepted", "Superseded"),
+        supersededStates = Chunk("Superseded"),
+        supersedesKey = Present("supersedes"),
+        prefixesKey = Present("record_prefixes")
+      )
+      bundle <- Bundle.parse("adr", adr)
+      label  <- BundleLabel.parse("adr")
+    yield register.in(Placed(label, StorePath.root, bundle))
+
   private def shown(report: Report): List[String] =
     report.findings.map { finding =>
       val subject = finding.subject.document.map(_.show).getOrElse("")
@@ -114,6 +135,16 @@ class ReadmeTests extends Test[Any]:
     "shows a pack whose test case passes" in {
       val pack = PackFixtures.pack(teamPack)
       assert(pack.tests(0).compare(pack, Fixtures.get(checked(teamPack)).findings).passed)
+    }
+    "shows the records of its register" in {
+      val found  = Fixtures.get(records)
+      val issues = found.supersessionIssues.map {
+        case SupersessionIssue.OneWay(from, to, missing) => (from.show, to.show, missing.value)
+        case other                                       => (other.toString, "", "")
+      }
+      assert(found.records.map(_.show) == Chunk("0001", "0002", "UI-0001"))
+      assert(found.unregistered.isEmpty)
+      assert(issues == Chunk(("0001", "0002", "supersedes")))
     }
     "shows the finding of its merge" in
       assert(
