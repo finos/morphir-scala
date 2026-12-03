@@ -1,0 +1,657 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kb-check-on-okf-engine: design</title>
+<meta name="color-scheme" content="light dark">
+<style>
+:root { color-scheme: light dark; --bg: #fafafa; --fg: #18212f; --muted: #526071;
+  --line: #cbd5e1; --panel: #eef2f6; --link: #075caa; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #111827; --fg: #e5e7eb; --muted: #b0bdce;
+    --line: #475569; --panel: #1e293b; --link: #8cc8ff; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 1rem/1.6 system-ui, sans-serif; }
+main { max-width: 70rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+h1, h2, h3 { line-height: 1.25; overflow-wrap: anywhere; }
+h2 { margin-top: 2rem; border-bottom: 1px solid var(--line); padding-bottom: .4rem; }
+a { color: var(--link); }
+a:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
+.meta { color: var(--muted); }
+.toc, pre, details { background: var(--panel); border: 1px solid var(--line);
+  border-radius: .4rem; padding: 1rem; }
+code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+pre { overflow-x: auto; } pre code { overflow-wrap: normal; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border: 1px solid var(--line); padding: .6rem; text-align: left;
+  overflow-wrap: anywhere; }
+svg { max-width: 100%; height: auto; }
+svg text { fill: var(--fg); font: 13px system-ui, sans-serif; }
+svg .box { fill: var(--panel); stroke: var(--line); }
+svg .arrow { stroke: var(--muted); fill: none; marker-end: url(#head); }
+@media print { main { max-width: none; padding: 0; } pre, tr { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main>
+<h1>kb-check-on-okf-engine: design</h1>
+<p class="meta">OpenSpec change | 2026-12-02 | proposed | beads <code>morphir-pmr</code></p>
+
+<nav class="toc" aria-label="Contents">
+<ul>
+<li><a href="#context">Context</a></li>
+<li><a href="#goals">Goals and non-goals</a></li>
+<li><a href="#decisions">Decisions</a>
+  <ul>
+  <li><a href="#bld-1">BLD-1. The tool is a module of the main build</a></li>
+  <li><a href="#bld-2">BLD-2. The move is mechanical and comes first</a></li>
+  <li><a href="#lib-1">LIB-1. The caller names other paths of the store</a></li>
+  <li><a href="#lib-2">LIB-2. Register keys are read as text</a></li>
+  <li><a href="#lib-3">LIB-3. Duplicate keys get their own rule</a></li>
+  <li><a href="#reg-1">REG-1. A register is data, and its rules stay with the caller</a></li>
+  <li><a href="#reg-2">REG-2. A successor is a path or an id</a></li>
+  <li><a href="#reg-3">REG-3. An id can have a registered prefix</a></li>
+  <li><a href="#host-1">HOST-1. Hosts share one library</a></li>
+  <li><a href="#host-2">HOST-2. The host supplies capabilities</a></li>
+  <li><a href="#host-3">HOST-3. The host decides the plan</a></li>
+  <li><a href="#host-4">HOST-4. One optional profile has the register rules</a></li>
+  <li><a href="#host-5">HOST-5. The process and the edits come later</a></li>
+  <li><a href="#kb-1">KB-1. The tool is a thin host</a></li>
+  <li><a href="#kb-2">KB-2. Two profiles hold the rules that OKF does not have</a></li>
+  <li><a href="#kb-3">KB-3. Mirrored documents pass an allow-list</a></li>
+  <li><a href="#kb-4">KB-4. Provenance and sync findings join the report</a></li>
+  <li><a href="#kb-5">KB-5. One rule, one name</a></li>
+  </ul>
+</li>
+<li><a href="#risks">Risks and trade-offs</a></li>
+<li><a href="#migration">Migration plan</a></li>
+</ul>
+</nav>
+
+<h2 id="context">Context</h2>
+<p>See <a href="proposal.md">proposal.md</a> for the motivation. The requirements are in
+<a href="specs/knowledge-hosting/spec.md">knowledge-hosting</a>,
+<a href="specs/okf-registers/spec.md">okf-registers</a>, <a href="specs/okf-consumption/spec.md">okf-consumption</a>,
+<a href="specs/okf-traversal/spec.md">okf-traversal</a>, <a href="specs/okf-validation/spec.md">okf-validation</a> and
+<a href="specs/knowledge-base-conformance/spec.md">knowledge-base-conformance</a>.</p>
+<p>Today, <code>KbStore</code> reads the files under <code>kb/bundles</code> with SnakeYAML and commonmark-java.
+<code>KbCheck</code> holds the document, link and bundle rules, <code>KbDecision</code> and <code>KbIntent</code> hold the
+register rules, and <code>KbSync</code> holds the mirror checks. All of them are Mill scripts in
+<code>.claude/skills/kb</code>, which is a Mill workspace of its own.</p>
+<p>These facts were measured in this repository with Mill 1.2.0-RC1 before this design was written:</p>
+<table>
+<thead><tr><th>Question</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>Can a Mill script depend on a module of the main build?</td><td>No. <code>moduleDeps</code> fails with
+<code>Cannot resolve external module</code>, from the repository root too.</td></tr>
+<tr><td>Do the kb sources compile as a build module?</td><td>Yes, all of them, unchanged. Only the <code>//|</code>
+headers go away.</td></tr>
+<tr><td>Does its test suite pass there?</td><td>Yes, except <code>KbMetaSpec</code>, which guards a suite registry that
+only script mode needs.</td></tr>
+<tr><td>How long does a command take through <code>./mill tools.kb.jvm.run</code>?</td><td>About 1 to 2 seconds when
+nothing must be compiled. It also runs next to another Mill command in the same checkout. The exit codes are the same as
+today.</td></tr>
+<tr><td>What does the engine report on the real <code>kb/</code>?</td><td>224 documents in 0.8 s. The six
+<code>stale-after-passed</code> findings are the same as today. The other differences come from mirrored documents, from
+files outside the bundles, from register keys, and from which strays the trial run named.</td></tr>
+<tr><td>Can a Scala.js application without Node modules use a library that also has a disk reader?</td><td>Yes. A trial host
+with the reader over memory linked and ran. The same host with the disk reader does not link until its module kind supports
+Node, and then it runs.</td></tr>
+</tbody>
+</table>
+
+<h2 id="goals">Goals and non-goals</h2>
+<p><strong>Goals:</strong></p>
+<ul>
+<li>One implementation of each OKF rule in this repository.</li>
+<li>An author sees the same rule names, JSON fields and exit codes as before.</li>
+<li>The OKF library stays free of I/O and of this repository's conventions.</li>
+<li>Another host can run the same checks without the <code>kb</code> tool, and without a disk.</li>
+</ul>
+<p><strong>Non-goals:</strong></p>
+<ul>
+<li>Moving <code>index</code>, <code>sync</code>, <code>refresh</code>, <code>show</code>, <code>search</code> and the
+<code>intent</code> verbs to the library's model. Until a follow-up does that, the tool has two loaders.</li>
+<li>Transitions with obligations, typed reference fields and templates.</li>
+<li>Edits of a knowledge base, and a JSON-RPC process for hosts outside Scala (see <a href="#host-5">HOST-5</a>).</li>
+<li>Rule packs under <code>kb/</code>. The engine supports them, but no rule here needs one yet.</li>
+<li>The first prefixed record, the commands that create or find one, and new ids for old records (see
+<a href="#reg-3">REG-3</a>).</li>
+<li>Moving <code>squire</code> into the main build. It must also work when the main build does not.</li>
+</ul>
+
+<h2 id="decisions">Decisions</h2>
+<p>The worked example is one <code>kb check</code> run over two real documents. The design note
+<code>design/buildkit-task-graph.md</code> in <code>morphir/morphir-scala</code> links to the style card
+<code>.agents/skills/kb/styles/altitude.md</code>, five directories up. The mirrored page
+<code>document-tree-files.md</code> in <code>morphir/morphir-upstream</code> links to <code>../modules.md</code>, which does
+not exist. The run must accept the first link and give one <code>link-broken-upstream</code> warning for the second.</p>
+
+<svg viewBox="0 0 900 330" role="img" aria-labelledby="flow-title">
+<title id="flow-title">One kb check run in three layers: the kb tool gives a plan and prints the report, the hosting library loads a snapshot through the reader, probes other paths, runs the OKF engine, filters mirrored documents and compares sources, and the capabilities of the host touch the disk and git</title>
+<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+<text x="449" y="63" text-anchor="middle">kb tool</text>
+<rect class="box" x="10" y="30" width="250" height="56" rx="6"/><text x="135" y="54" text-anchor="middle">CheckPlan</text><text x="135" y="73" text-anchor="middle">rules, profiles, severities, mirrors</text>
+<rect class="box" x="640" y="30" width="250" height="56" rx="6"/><text x="765" y="54" text-anchor="middle">Report, with sync findings</text><text x="765" y="73" text-anchor="middle">text or JSON, exit code</text>
+<text x="449" y="126" text-anchor="middle">morphir/knowledge/hosting</text>
+<rect class="box" x="10" y="136" width="150" height="56" rx="6"/><text x="85" y="160" text-anchor="middle">Load</text><text x="85" y="179" text-anchor="middle">snapshot to bundles</text>
+<rect class="box" x="192" y="136" width="150" height="56" rx="6"/><text x="267" y="160" text-anchor="middle">Probe</text><text x="267" y="179" text-anchor="middle">missing link targets</text>
+<rect class="box" x="374" y="136" width="150" height="56" rx="6"/><text x="449" y="160" text-anchor="middle">Okf.validateAt</text><text x="449" y="179" text-anchor="middle">OKF library, pure</text>
+<rect class="box" x="556" y="136" width="150" height="56" rx="6"/><text x="631" y="160" text-anchor="middle">Mirror filter</text><text x="631" y="179" text-anchor="middle">allow-list of rules</text>
+<rect class="box" x="738" y="136" width="152" height="56" rx="6"/><text x="814" y="160" text-anchor="middle">Sources</text><text x="814" y="179" text-anchor="middle">pinned commits</text>
+<text x="540" y="275" text-anchor="middle">capabilities of the host</text>
+<rect class="box" x="10" y="242" width="332" height="56" rx="6"/><text x="176" y="266" text-anchor="middle">KnowledgeReader</text><text x="176" y="285" text-anchor="middle">disk here, or memory, or an editor</text>
+<rect class="box" x="738" y="242" width="152" height="56" rx="6"/><text x="814" y="266" text-anchor="middle">SourceHistory</text><text x="814" y="285" text-anchor="middle">git here, or none</text>
+<path class="arrow" d="M85,86 L85,134"/><path class="arrow" d="M160,164 L190,164"/><path class="arrow" d="M342,164 L372,164"/><path class="arrow" d="M524,164 L554,164"/><path class="arrow" d="M706,164 L736,164"/><path class="arrow" d="M814,136 L814,88"/><path class="arrow" d="M85,242 L85,194"/><path class="arrow" d="M267,242 L267,194"/><path class="arrow" d="M814,242 L814,194"/>
+</svg>
+<p><strong>Figure 1:</strong> One <code>kb check</code> run. Only the capabilities in the lower row touch the filesystem or
+start a process. The exception is the sync findings, which keep the old loader in the tool.</p>
+
+<h3 id="bld-1">BLD-1. The tool is a module of the main build</h3>
+<p>The sources move to <code>tools/kb</code>, and the module is <code>tools.kb.jvm</code>. It depends on
+<code>morphir.knowledge.hosting.jvm</code> and is not published:</p>
+<pre><code class="language-yaml"># tools/kb/package.mill.yaml, next to a tools/package.mill.yaml with `extends: Module`
+extends: Module
+object jvm:
+  extends: [build.MorphirJVMModule, build.MorphirKyoCoreMvnDeps]
+  moduleDeps: [build.morphir.knowledge.hosting.jvm]
+  mainClass: KbApp
+  mvnDeps: !append [ … ]
+  object test:
+    extends: [ScalaTests, millbuild.KyoTest, build.MorphirKyoTestMvnDeps]</code></pre>
+<p>The launcher stays at <code>.claude/skills/kb/kb</code>, so every document, permission rule and CI step that names it
+stays correct. It changes to the repository root and runs the module:</p>
+<pre><code class="language-console">cd "$DIR/../../.." &amp;&amp; exec ./mill --ticker false tools.kb.jvm.run "$@"</code></pre>
+<p>This follows AGENTS.md: work that needs a script belongs in the build. A change to a library rule and its effect on
+<code>kb/</code> are then in one pull request, and CI tests the engine against 224 real documents.</p>
+<p><strong>Alternatives:</strong></p>
+<ul>
+<li><em>Depend on the published library.</em> The skill would stay independent. But no release has the engine, snapshots
+are deleted after 90 days, and each rule change would need a release before <code>kb</code> can use it.</li>
+<li><em>Compile the library's sources into the script workspace.</em> This copies the dependency list of four modules into
+script headers.</li>
+<li><em>Run the assembled launcher instead of <code>run</code>.</em> This is a little faster, but it needs a
+<code>java</code> on the <code>PATH</code>, which Mill does not need.</li>
+</ul>
+<p>Decision 0002 put the intent commands in the kb skill because a Mill script cannot depend on a script in another
+directory. The intent commands stay in the kb tool, because they work on the same records. The place and the reason
+change, so decision 0019 records this choice and supersedes 0002.</p>
+
+<h3 id="bld-2">BLD-2. The move is mechanical and comes first</h3>
+<p>The first kb commit moves the files with <code>git mv</code>, removes the <code>//|</code> headers, changes the
+launchers, and changes nothing in behavior except the start of relative paths. A second commit applies scalafmt, because
+<code>ci.lint</code> covers every module of the main build and the scripts were never formatted. A reviewer can then skip
+both and read the port alone. <code>KbMetaSpec</code> and <code>META-INF/services/kyo.test.Test</code> go away, because
+Mill discovers the suites.</p>
+
+<h3 id="lib-1">LIB-1. The caller names other paths of the store</h3>
+<pre><code class="language-scala">/** Files and directories of the store that belong to no bundle. */
+final case class OtherPaths(files: Set[StorePath] = Set.empty, directories: Set[StorePath] = Set.empty)
+
+final class Knowledge:
+  /** The same set, which also knows these paths. */
+  def withOthers(others: OtherPaths): Knowledge
+  /** Where a document is in the store. */
+  def pathOf(document: DocKey): Maybe[StorePath]
+
+final class RulePlan:
+  /** The profiles of the plan, for Bundle.load and Graph.build. */
+  def profiles: Chunk[Profile]</code></pre>
+<p><code>Knowledge.apply</code> keeps its signature, so compiled callers still work. A host needs the two other members too: a
+report names a document by bundle and path, and an editor must open the file; and a host that loads bundles must use the
+same profiles as the validation, because a profile can make an asset of a Markdown file or add links to the graph.</p>
+<p>A link to one of the files resolves to <code>Target.Asset</code>, and a link to one of the directories, or to a parent
+of a named path, to <code>Target.Directory</code>. There is no new case in <code>Target</code>, so an exhaustive match in
+a caller still compiles.</p>
+<p>mission-control passes a resolver function to <code>Graph.build</code>. A function would let a rule do I/O in the middle
+of a pure run, and an effectful one would put an effect in every rule. A set of paths has neither problem.</p>
+<p>The hosting library does not list the whole repository. It builds the graph one time, takes the store path of each
+<code>Target.Missing</code>, asks the reader about those paths only, and gives the ones that exist to
+<code>Knowledge</code>. For the worked example it asks about <code>altitude.md</code> and about
+<code>modules.md</code>, and only the first one exists. The graph is built again in the validation, which costs
+milliseconds.</p>
+
+<h3 id="lib-2">LIB-2. Register keys are read as text</h3>
+<pre><code class="language-scala">final case class Concept(…):
+  /** The text of a frontmatter key, or the texts in its list, as written. */
+  def texts(key: FieldKey): Chunk[String]</code></pre>
+<p>The library already has this function for selectors, in <code>internal.FieldValues</code>. It becomes public, because
+<code>Frontmatter.extensions</code> has typed YAML values: there, <code>supersedes: [0002]</code> is the number 2. A
+profile that reads <code>created</code> or <code>capability</code> needs the text.</p>
+
+<h3 id="lib-3">LIB-3. Duplicate keys get their own rule</h3>
+<p>SnakeYAML refuses a duplicate key, so <code>kb check</code> reports <code>frontmatter-invalid</code> today. The library
+keeps the last value on purpose, because OKF §4 lets a consumer choose. Without a rule, the port would lose a real check:
+an author who writes <code>description</code> twice loses one of them in silence.</p>
+<p>The new rule is <code>frontmatter-duplicate-key</code>, a warning in the advisory set. mission-control reports the case
+as <code>frontmatter-invalid</code>. That name would be wrong here, because the document is readable and every other rule
+also sees it. The parsed mapping keeps all its entries, so the rule needs no second parser. The README table of
+differences gets a new text for this row.</p>
+
+<h3 id="reg-1">REG-1. A register is data, and the OKF library has no rules for it</h3>
+<pre><code class="language-scala">final case class Register private (
+    name: String, conceptType: String, idWidth: Int, stateKey: FieldKey, states: Chunk[StateName],
+    supersededStates: Chunk[StateName], supersedesKey: Maybe[FieldKey], bundleFlag: Maybe[FieldKey],
+    prefixesKey: Maybe[FieldKey]):
+  def stateOf(text: String): Maybe[StateName]
+  def in(bundle: Placed, includes: Concept =&gt; Boolean = _ =&gt; true): BundleRecords
+
+/** The records of one register in one bundle. */
+final class BundleRecords:
+  def records: Chunk[Record]
+  def duplicates: Chunk[(RecordId, Chunk[Record])]
+  def prefixes: RegisteredPrefixes
+  def unregistered: Chunk[Record]
+  def successor(record: Record): Maybe[RecordReference]
+  def predecessors(record: Record): Chunk[RecordReference]
+  def supersessionIssues: Chunk[SupersessionIssue]
+
+final case class Record(key: DocKey, id: Maybe[RecordId], state: Maybe[String], document: Concept)
+
+/** A record that another one names, as written, with what it resolves to. */
+final case class RecordReference(written: String, form: ReferenceForm, target: ReferenceTarget)
+enum ReferenceForm   { case ByPath, ById, ByName }
+enum ReferenceTarget { case Unresolved; case One(record: Record); case Ambiguous(records: Chunk[Record]) }
+
+enum SupersessionIssue:
+  case MissingSuccessor(record: Record)
+  case UnknownSuccessor(record: Record, reference: RecordReference)
+  case UnknownPredecessor(record: Record, reference: RecordReference)
+  case OneWay(from: Record, to: Record, missing: FieldKey)   // `from` names `to`; `to` does not have `missing`</code></pre>
+<p>All questions about records go to the view of one register in one bundle, so a caller cannot mix the records of two
+bundles. <code>includes</code> leaves out concepts that are not records of this repository, such as mirrored ones
+(<a href="#kb-3">KB-3</a>). <code>RecordId</code>, <code>IdPrefix</code> and <code>StateName</code> have safe constructors,
+so none of them can hold a malformed text. A register is made with <code>Register.of</code>, which gives a
+<code>Result</code>, because a superseded state must be one of the states, and the width of an id must be from 1 to 9.</p>
+<p>A state is known without letter case, hyphens and spaces, so <code>in-progress</code> is <code>InProgress</code>. The
+intent commands accept that form today.</p>
+<p>The OKF library gives facts and no findings, as mission-control does. The rules are in the hosting library
+(<a href="#host-4">HOST-4</a>). The two registers here have different rule names
+(<code>decision-superseded-unknown</code>, <code>intent-superseded-unknown</code>), messages and obligations, and a
+generic rule set would have to take all of that as parameters.</p>
+<p>The type leaves out what <code>kb check</code> does not use: transitions with obligations, ids from a frontmatter key,
+field definitions, and lookup by a part of a name. Each can be added later without a change to the rest.</p>
+<p><strong>Alternative:</strong> keep all register logic in the tool. This is the smallest change, but other users of the
+library then have no registers, and the maintainer chose the library for the read side.</p>
+
+<h3 id="reg-2">REG-2. A successor is a path or an id</h3>
+<p>OKF v0.3 §5.4 says that <code>superseded_by</code> is a path. mission-control's registers read it as a record id. This
+library reads both: a complete record id is an id, and everything else is a path, which <code>Bundle.resolve</code> resolves.
+<code>RecordReference</code> keeps the text, its form, and what it resolves to, so an editor does not have to resolve it
+again.</p>
+<p>The decision to accept ids for one release only is about these two registers, so it is in the profile of <a href="#host-4">HOST-4</a>. It reports
+<code>superseded-by-id</code> for <code>ById</code>. When <code>morphir-efm</code> ends the grace period, it changes one
+severity and one message there, and not the OKF library.</p>
+<p>An id can name two records, when two branches each took the next number. Then the target is <code>Ambiguous</code>. A path
+names one file, so it never is. A pair counts as agreed when the other record is one of those that the reference names, as
+today.</p>
+
+<p><code>supersedes</code> is this repository's key, and its entries are ids. The tool accepts
+<code>0002-some-words</code> there today, and reads only the number, so wrong words pass. The library compares the complete
+file name when there are words. No record in <code>kb/</code> has <code>supersedes</code> today.</p>
+
+<h3 id="reg-3">REG-3. An id can have a registered prefix</h3>
+<p>A number alone does not say what a record is about, and two branches that add a record take the same next number. Today
+<code>0035</code> and <code>0036</code> each name two intents. An id can now have a prefix for its area. The file
+<code>UI-0002-local-web-host.md</code> has the id <code>UI-0002</code>, and each prefix counts on its own. The words after
+the id are for the reader, and they can change without a change to the id.</p>
+<p>The root index of a bundle is the registry:</p>
+<pre><code class="language-yaml">okf_version: "0.3"
+title: Intent
+record_prefixes:
+  KB: The knowledge base, its checks and its tool
+  UI: Screens, components and their hosts</code></pre>
+<pre><code class="language-scala">/** What a root index registers. A malformed entry is kept as written, for a message. */
+final case class RegisteredPrefixes(meanings: Chunk[(IdPrefix, String)], malformed: Chunk[String])</code></pre>
+<p>It is a mapping and not a list, because an author who selects a prefix must see what it is for. It applies to one bundle,
+as ids do. The register of decisions and the register of intents use the same registry when they are in the same bundle.
+The library reads any key that the register names, and <code>record_prefixes</code> is this repository's.</p>
+<p>These rules keep an id stable:</p>
+<ul>
+<li>A record keeps its id when its area changes later. Tags say what else it is about.</li>
+<li>A record with only a number stays valid and needs no registration. <code>0002</code> and <code>UI-0002</code> are two
+different ids.</li>
+<li>A prefix is in upper case. A file such as <code>ui-0002-x.md</code> has no id, so a decision with that name gives
+<code>decision-no-id</code>.</li>
+</ul>
+<p><strong>Alternatives:</strong></p>
+<ul>
+<li><em>Register a prefix in the frontmatter of a record.</em> Then the misspelled <code>GUI-0001</code> can register
+<code>GUI</code> itself, and the check cannot find the mistake. Two records can also give one prefix two meanings, and a
+reader must search all records to see the list. The index has none of these problems. If one index becomes a place of many
+merge conflicts, a separate registry document can be added later.</li>
+<li><em>Put the number first, as in <code>0002-UI</code>.</em> A directory listing then shows the order of creation, but the
+dates of the records already give that order. <code>UI-0002</code> groups the records of one area and is easy to search
+for.</li>
+<li><em>Rename all old records now.</em> This changes about 65 files and many mentions such as “decision 0005” in text and
+code.</li>
+</ul>
+<p>This change only reads and checks prefixed ids, and it registers no prefix. The commands with the old loader take an id
+from leading digits, so they would not find <code>UI-0002</code>. The follow-up teaches them, adds a command that gives chosen
+records a new id, with a check before and after, and then registers the first prefixes. Until then,
+<code>decision-prefix-unregistered</code> and <code>intent-prefix-unregistered</code> stop a prefixed record that comes too
+early.</p>
+
+<h3 id="host-1">HOST-1. Hosts share one library</h3>
+<p>A host is a program that lets somebody work with a knowledge base: the <code>kb</code> tool, the Rust CLI, a desktop, a
+server, or an agent process. The new module <code>morphir/knowledge/hosting</code>, published as
+<code>morphir-knowledge-hosting</code>, has what all of them need. It depends on <code>morphir.knowledge.okf</code>, which
+stays pure, and on <code>kyo-system</code> for disk and git.</p>
+<table>
+<thead><tr><th>Layer</th><th>Has</th><th>Does not have</th></tr></thead>
+<tbody>
+<tr><td><code>knowledge/okf</code></td><td>OKF documents, graph, rules, registers as data</td><td>effects, conventions of a
+repository</td></tr>
+<tr><td><code>knowledge/hosting</code></td><td>operations, capabilities, the loader, register profiles</td><td>options, text
+output, exit codes</td></tr>
+<tr><td><code>tools/kb</code></td><td>options, output, the plan and the house rules of this repository</td><td>the loader,
+register rules</td></tr>
+</tbody>
+</table>
+<p><strong>Alternatives:</strong></p>
+<ul>
+<li><em>Keep the operations in <code>tools/kb</code> and move them later.</em> The loader, the probe and the register rules are
+written new in this change, so this is the cheapest time to put them in the correct place.</li>
+<li><em>Put them in <code>okf</code>.</em> Each user of the OKF library would then get <code>kyo-system</code> and the
+conventions of these registers.</li>
+<li><em>Extend <code>KnowledgeService</code> in <code>morphir/ui</code>.</em> It is a JSON-RPC contract for a client, it has no
+implementation in this repository, and its module depends on <code>kyo-ui</code>. A later host can implement it with this
+library.</li>
+</ul>
+
+<h3 id="host-2">HOST-2. The host supplies capabilities</h3>
+<p>Each capability is a trait whose methods return Kyo effects, with <code>Env</code> to ask for it and <code>Layer</code> to
+supply it. <code>SecretStore</code> and <code>TokenProvider</code> have the same form.</p>
+<pre><code class="language-scala">/** What a host lets us read. */
+trait KnowledgeReader:
+  def snapshot: StoreSnapshot &lt; (Abort[HostingException] &amp; Async)
+
+/** One view of the store. Both answers are about the same moment. */
+trait StoreSnapshot:
+  def directory: StorePath
+  /** The Markdown files below the directory, with their texts. */
+  def texts: Map[StorePath, String]
+  /** The other files below the directory. */
+  def assets: Set[StorePath]
+  /** Which of these paths of the store exist. */
+  def existing(paths: Set[StorePath]): OtherPaths &lt; (Abort[HostingException] &amp; Async)
+
+object KnowledgeReader:
+  def memory(directory: StorePath, texts: Map[StorePath, String], others: OtherPaths = OtherPaths.empty): KnowledgeReader
+  def disk(store: Path, directory: StorePath): KnowledgeReader
+
+/** What a host knows about the repositories that sources are pinned to. */
+trait SourceHistory:
+  def find(source: PinnedSource): SourceState &lt; (Abort[HostingException] &amp; Async)
+
+enum SourceState:
+  case Unknown                                                  // gives no finding
+  case NoCheckout
+  case Checkout(commit: Maybe[String], hasPath: Boolean)
+
+object SourceHistory:
+  val none: SourceHistory
+  def checkouts(directory: Path): SourceHistory   // &lt;org&gt;/&lt;repo&gt; below it, read with git
+
+/** The report, and the documents that it is about. */
+final case class CheckResult(knowledge: Knowledge, report: Report)
+
+trait KnowledgeChecks:
+  def check(plan: CheckPlan): CheckResult &lt; (Abort[HostingException] &amp; Async)
+
+object KnowledgeChecks:
+  def live: KnowledgeChecks &lt; (Env[KnowledgeReader] &amp; Env[SourceHistory])</code></pre>
+<p>The checks ask only for a reader. The later capability to write, <code>KnowledgeStore extends KnowledgeReader</code>, is a
+different type, so a check cannot write by accident. <code>SecretVault extends SecretStore</code> has the same split.</p>
+<p>A snapshot has all texts at one time, because the rules are pure functions over a whole <code>Knowledge</code>. The question
+about other paths is a method of the snapshot. An editor can then answer it from the same revision as the texts, also when a
+file is renamed during a check. The result has the <code>Knowledge</code>, so a host can find the file of each finding with
+<code>pathOf</code> and does not have to find the bundles again.</p>
+<p>A <code>StorePath</code> cannot go above the root, but a symbolic link on the disk can. OKF v0.3 §3.2 says that a consumer
+does not follow links that go out of the bundle. The disk reader is stricter, because it is simpler to prove:</p>
+<ul>
+<li>The snapshot reads only regular files, and never goes through a symbolic link. The knowledge directory itself must be
+inside the store after all links are resolved.</li>
+<li><code>existing</code> accepts a path only when its real path is inside the real path of the store. It reads no
+content.</li>
+<li>A path segment that starts with <code>.</code> is not read, because OKF excludes it from a bundle.</li>
+<li>The history over checkouts takes the owner and the repository only as one normal path segment each, and the path of a
+source only inside the real path of the checkout. The checkout itself can be a symbolic link, because
+<code>squire</code> can make one, and the host selects that directory.</li>
+</ul>
+<p>The reader assumes that no untrusted process changes the directory during a check.</p>
+<p>The code for disk and git is shared by all platforms, as it is in <code>appkit</code>. On Scala.js, <code>kyo.Path</code>
+imports <code>node:fs</code>. The linker keeps that import only in an application that uses the disk reader, and such an
+application needs a module kind for Node. A browser host uses another reader, and a link test makes sure that this works.</p>
+<p><strong>Alternative:</strong> a Kyo effect of our own. It would make the rows shorter, but it needs a handler for each host,
+and a plain trait is easier to implement and to expose over a protocol.</p>
+
+<h3 id="host-3">HOST-3. The host decides the plan</h3>
+<pre><code class="language-scala">final case class CheckPlan(
+    rules: RulePlan,
+    mirrors: MirrorPolicy = MirrorPolicy.none,
+    asOf: Maybe[Instant] = Absent)                 // the Kyo clock when absent
+
+/** Trees that are copied from another repository, and the rules that apply there. */
+final case class MirrorPolicy(trees: Chunk[StorePath], rules: Set[RuleName])</code></pre>
+<p>Which rules apply is a decision of the host, and not of the library. The instant is data in the plan and not a replaced
+clock, because <code>--now</code> and <code>--date</code> are a part of what the user asks for, and a protocol can carry an
+instant.</p>
+<p>The loader is a function from a snapshot and the profiles of the plan to a <code>Knowledge</code>. A directory whose
+<code>index.md</code> has <code>okf_version</code> is a bundle root. OKF does not require a root index, so this is a rule of
+the hosting library and not of <code>okf</code>. When the frontmatter of an <code>index.md</code> cannot be read, a line that
+starts with <code>okf_version:</code> is enough. Today, one YAML error in a root index makes a stray of every file of the
+bundle, and the error itself is not reported.</p>
+
+<h3 id="host-4">HOST-4. One optional profile has the register rules</h3>
+<pre><code class="language-scala">enum RecordType { case Decision, Intent }
+
+/** The keys of both registers, and the rules of the chosen ones. */
+final class RecordProfile(checks: Set[RecordType], mirrors: MirrorPolicy = MirrorPolicy.none) extends Profile
+
+object RecordProfile:
+  val decisions: Register
+  val intents: Register</code></pre>
+<p>Another host that shows or edits decisions needs the same rules, and the intent skill is meant to work in other
+repositories too.</p>
+<p>It is one profile and not one for each register. <code>superseded-by-id</code> and <code>record-prefix-invalid</code> are
+about both, and a <code>RulePlan</code> refuses a second definition of a rule. The keys of both registers are always known, so
+a check of the decisions does not report <code>state_since</code> in an intent.</p>
+<p>The rules read their configuration from the root index, as today (<code>intent</code>, <code>system</code>,
+<code>capability_bundle</code>, <code>stale_after_days</code>, <code>record_prefixes</code>), so they have no setting for this
+repository only. The rules about intents apply to every bundle with <code>intent: true</code>, as a boolean or as text
+in any letter case.</p>
+<p>The profile <code>kb-policy</code> stays in the tool, because it has the house style of this repository. A different host
+that checks this repository then does not report figure captions. When the first such host exists, the profile can move, or
+become a rule pack under <code>kb/</code>.</p>
+
+<h3 id="host-5">HOST-5. The process and the edits come later</h3>
+<p>The <code>kb</code> tool calls the library in its own process. A daemon would add start-up, version and stale-state
+problems, and a command takes only 1 to 2 seconds. Two changes follow:</p>
+<ul>
+<li><strong>Edits.</strong> <code>KnowledgeStore</code> and <code>RecordEditor</code> come with the first edit, the
+<code>rekey</code> command of <a href="#reg-3">REG-3</a>. An edit gives a plan first. The commit of a plan fails when a file
+changed after the plan was made.</li>
+<li><strong>A process for hosts outside Scala.</strong> <code>morphir/knowledge/hosting/jsonrpc</code> comes with its first
+consumer. Without one, the protocol would be a guess. Decision 0018 gives the human-facing commands to the Rust CLI, so that
+CLI is the probable one. The process holds the plans and gives them names, because a <code>RulePlan</code> has functions and
+cannot go over a wire.</li>
+</ul>
+
+<h3 id="kb-1">KB-1. The tool is a thin host</h3>
+<p>The store is the parent directory of <code>kb/</code>, so a <code>StorePath</code> is the path that the report prints, such
+as <code>kb/bundles/intent/0044-….md</code>. The tool gives the library a disk reader for that store and the directory
+<code>kb/bundles</code>, a history over <code>.refs/</code> (or <code>SourceHistory.none</code> with
+<code>--no-provenance</code>, and when <code>.refs/</code> does not exist), and a plan. Then it prints the report. When no bundle has <code>intent: true</code>, <code>kb intent check</code> still fails
+with the advice to run <code>kb intent init</code>.</p>
+
+<h3 id="kb-2">KB-2. Two profiles hold the rules that OKF does not have</h3>
+<table>
+<thead><tr><th>Profile</th><th>Module</th><th>Keys</th><th>Rules</th></tr></thead>
+<tbody>
+<tr><td><code>kb-policy</code></td><td><code>tools/kb</code></td><td><code>kb_upstream</code>, <code>sync</code></td><td><code>concept-no-frontmatter</code>,
+<code>concept-missing-type</code>, <code>readme-in-bundle</code>, <code>figure-caption-missing</code>,
+<code>figure-number-out-of-sequence</code>, <code>link-broken-upstream</code></td></tr>
+<tr><td><code>records</code></td><td><code>hosting</code></td><td><code>state</code>, <code>reason</code>, <code>decided</code>,
+<code>supersedes</code>, <code>kind</code>, <code>created</code>, <code>capability</code>, <code>record_prefixes</code>,
+…</td><td><code>decision-*</code>, <code>intent-*</code>, <code>superseded-by-id</code>, <code>record-prefix-invalid</code></td></tr>
+</tbody>
+</table>
+<p>The two commands stay separate, and a person who runs both must not see a finding twice without a reason:</p>
+<ul>
+<li><code>kb check</code> runs the rule sets of the library, <code>kb-policy</code>, and the record profile with the rules for
+decisions.</li>
+<li><code>kb intent check</code> runs the record profile with the rules for intents, and
+<code>superseded-by-not-deprecated</code>. It reads the whole knowledge base, because a <code>capability</code> names a concept
+of another bundle, and it keeps only the findings about the bundles with <code>intent: true</code>.</li>
+</ul>
+<p><code>superseded-by-not-deprecated</code> is the one rule in both. <code>kb check</code> now applies it to every
+concept, which includes intents, and <code>kb intent check</code> must stay complete on its own.</p>
+<p>The rules about figures read the source lines today. They move to the Markdown tree: a figure is a <code>mermaid</code>
+code block, or a paragraph that has only an image, and its caption is the next block. This removes a hand-written fence
+scanner, and it also finds a fence made of tildes.</p>
+<p>Time comes from <code>ValidationContext.now</code>. For <code>kb intent check</code>, <code>--date</code> is the start
+of that day in UTC, and the default is the current day in UTC. It was the local day.</p>
+
+<h3 id="kb-3">KB-3. Mirrored documents pass an allow-list</h3>
+<p>A mirrored document is upstream's text in upstream's format, and nobody here can fix its <code>status: partial</code>.
+The tool finds the trees in each <code>sync.yaml</code> and gives them in the <code>MirrorPolicy</code>. Three steps in the
+hosting library handle them, and none needs a change in the OKF library:</p>
+<ol>
+<li><strong>Classification.</strong> After <code>Bundle.load</code>, the loader moves the mirrored <code>index.md</code>
+and <code>log.md</code> files from <code>subIndexes</code> and <code>logs</code> to <code>concepts</code>. OKF reserves
+those names for the bundle, and the mirror is a different tree. Without this step, the trial run had 10
+<code>subindex-has-frontmatter</code> errors.</li>
+<li><strong>Registers.</strong> The record profile gets the same <code>MirrorPolicy</code> and leaves out mirrored records
+before it reads a register. A filter after the validation would be too late: an authored decision could share an id with a
+mirrored one, or have it as its successor.</li>
+<li><strong>Filter.</strong> After the validation, a finding about a mirrored document stays only when its rule is in the
+allow-list of the specification.</li>
+</ol>
+<p>It is an allow-list because the library gets new rules, and a new rule must not start to judge upstream's files by
+accident. <code>link-broken</code> is not in the list. The profile rule <code>link-broken-upstream</code> reads the same
+graph and reports only relative links whose last segment has a dot, because the other destinations are routes of the
+upstream site.</p>
+<p><strong>Alternative:</strong> a per-document exemption in <code>ValidationConfig</code>. mission-control has none, and
+one caller with a filter of a few lines does not justify a second way to configure a run.</p>
+<p>Two small differences stay. An <code>index.md</code> in a mirror that cannot be read gives <code>frontmatter-invalid</code>,
+and the library then says nothing about missing index entries in that bundle until the file is corrected. An authored concept in a sync bundle that has the title of a mirrored one now gives
+<code>duplicate-title</code>. This is correct for a reader who searches by title.</p>
+
+<h3 id="kb-4">KB-4. Provenance and sync findings join the report</h3>
+<p>The three <code>source-*</code> checks about checkouts need <code>git</code>, and a rule is a pure function, so they are not
+rules of the engine. The hosting library runs them after the engine, through <code>SourceHistory</code>, and puts their
+findings in the same report. They are not in the <code>RulePlan</code>, so their severities are fixed:
+<code>source-ref-missing</code> is information, and the other two are warnings. A host turns them off with
+<code>SourceHistory.none</code>.</p>
+<ul>
+<li>A pin can be a short commit. It agrees with the checkout when one of the two commits starts with the other.</li>
+<li>The path must be in the working tree of the checkout, and not in the pinned commit, as today.</li>
+<li>One source can give both <code>source-commit-drift</code> and <code>source-path-missing</code>.</li>
+<li>A directory without <code>.git</code> has no commit. Today, <code>git</code> then finds the repository around it and
+reports a drift that is not there.</li>
+</ul>
+<p><code>KbSync.checkFindings</code> stays in the tool with its own loader until the follow-up. Its findings can be about
+<code>sync.yaml</code>, an asset, or a file that does not exist, and a <code>FindingSubject</code> has no case for those. So the
+tool keeps its own finding for the output, and converts the findings of the library to it, not the other way. It sorts them
+together.</p>
+<p>The tool prints a finding from its subject. A document or a stray gives a path. A finding about the configuration, a
+pack or a profile has no file, and its <code>path</code> is <code>(configuration)</code>, the path of the pack, or
+<code>(profile kb-policy)</code>.</p>
+
+<h3 id="kb-5">KB-5. One rule, one name</h3>
+<p>The table has every rule whose implementation or result changes. All other rules are only called from another place.</p>
+<table>
+<thead><tr><th>Rule</th><th>Today</th><th>After</th></tr></thead>
+<tbody>
+<tr><td><code>frontmatter-invalid</code></td><td>line 1, also for duplicate keys</td><td>the line of the error. Duplicate
+keys are <code>frontmatter-duplicate-key</code>, an error here.</td></tr>
+<tr><td><code>stale-after-*</code>, <code>status-unknown</code>, <code>frontmatter-unknown-key</code></td><td>line 1</td><td>the
+line of the key</td></tr>
+<tr><td><code>duplicate-title</code></td><td>every concept with the title, exact text</td><td>each concept after the first,
+without letter case. The two findings of today become one.</td></tr>
+<tr><td><code>concept-not-indexed</code></td><td>any bundle-rooted link in an index counts</td><td>only a list item that
+starts with a link counts, and the link can be relative. The hint no longer has the finished bullet;
+<code>kb refresh markdown --add-missing</code> writes it.</td></tr>
+<tr><td><code>index-description-drift</code></td><td>an entry without text is accepted</td><td>an entry without text is
+drift, and an entry with a relative link is compared too.</td></tr>
+<tr><td><code>concept-missing-type</code></td><td>a file without <code>type</code> also gives
+<code>concept-not-indexed</code></td><td>only this one, because such a file is not a concept</td></tr>
+<tr><td><code>subindex-has-frontmatter</code>, <code>log-has-frontmatter</code></td><td>also for frontmatter that is not
+YAML, next to <code>frontmatter-invalid</code></td><td>only <code>frontmatter-invalid</code> until the YAML is correct</td></tr>
+<tr><td><code>stray-markdown</code> and all rules about documents</td><td>files under a path segment that starts with
+<code>.</code>, and files behind a symbolic link, are checked</td><td>they are not read. The repository has none.</td></tr>
+<tr><td><code>frontmatter-invalid</code> in a root index</td><td>the bundle is not found, and each of its files is a
+stray</td><td>the bundle is found, and the error is reported</td></tr>
+<tr><td><code>intent-*</code></td><td>only the first bundle with <code>intent: true</code></td><td>every such bundle. The
+repository has one.</td></tr>
+<tr><td><code>source-commit-drift</code></td><td>also for a directory that is not a git checkout</td><td>only for a
+checkout</td></tr>
+<tr><td><code>superseded-by-not-deprecated</code></td><td>records only</td><td>every authored concept</td></tr>
+<tr><td><code>decision-supersede-not-mutual</code></td><td>from the old record only when its state is
+<code>Superseded</code></td><td>in any state</td></tr>
+<tr><td><code>decision-supersedes-unknown</code></td><td>compares only the number</td><td>compares the complete file name when
+the entry has words</td></tr>
+<tr><td><code>intent-duplicate-id</code></td><td>not there</td><td>a warning on each intent that shares its id. The repository
+gets four.</td></tr>
+<tr><td><code>decision-prefix-unregistered</code>, <code>intent-prefix-unregistered</code>,
+<code>record-prefix-invalid</code></td><td>not there</td><td>errors. The repository has no prefixed record.</td></tr>
+<tr><td><code>frontmatter-unknown-key</code></td><td><code>license</code> is known everywhere</td><td><code>license</code> and
+<code>okf_version</code> on a concept are unknown keys</td></tr>
+<tr><td><code>link-broken</code></td><td>the destination as written</td><td>the destination is percent-decoded, and a link
+above the repository root is always broken</td></tr>
+<tr><td><code>log-undated-section</code>, <code>log-not-newest-first</code>, <code>citation-unresolved</code>,
+<code>source-incomplete</code>, <code>source-duplicate-id</code>, <code>path-field-v02-fallback</code>,
+<code>license-invalid</code>, <code>okf-version-unknown</code></td><td>not there</td><td>new in <code>kb check</code>. The trial
+run had no such finding.</td></tr>
+</tbody>
+</table>
+
+<p><code>kb refresh markdown</code> must repair what the new check reports, and it keeps the old loader. Today it counts any
+link in an index as an entry, and it corrects only bullets with a bundle-rooted link. It changes to the same definition as the
+library: an entry is a bullet that starts with a link, and the link can be relative.</p>
+
+<h2 id="risks">Risks and trade-offs</h2>
+<table>
+<thead><tr><th>Risk</th><th>Mitigation</th></tr></thead>
+<tbody>
+<tr><td>A library or a build file that does not compile also stops <code>kb</code>, for example in the middle of a
+refactoring.</td><td>This is the price of one build. The knowledge base is plain Markdown, and <code>kb</code> is needed
+again only when the branch must be green anyway. <code>squire</code>, which repairs environments, stays independent.</td></tr>
+<tr><td>The first run in a new checkout is slower, and the <code>knowledge-base</code> job compiles the metabuild and about
+six modules.</td><td>The job uses the shared dependency cache. Its limit is 20 minutes, and the trial run compiled everything
+in about one minute on a laptop. The task measures the job and records the time.</td></tr>
+<tr><td>The port changes a finding without notice.</td><td>Immediately before the port, the JSON reports of both commands are saved
+with a fixed instant, for the same files in <code>kb/</code>. After it, a comparison by rule, path and severity must show only the differences of KB-5. The
+existing suites keep their assertions on rule names and severities.</td></tr>
+<tr><td>Two loaders read the same files until the follow-up, and they can disagree.</td><td>The check commands use only the
+one in the hosting library, except for sync. A follow-up issue moves the other commands.</td></tr>
+<tr><td>The API of the hosting library has only one user at first, and the next host may need another form.</td><td>It starts
+with one operation and two capabilities. The library is before 1.0, and the next change adds the second use.</td></tr>
+<tr><td>The change gets larger: a published module on three platforms.</td><td>The code was necessary in the tool anyway. The
+new part is the module, the two traits, and the tests on JS and Native. Three pull requests keep each review small.</td></tr>
+<tr><td>The two YAML parsers read a value differently.</td><td>The library keeps texts as written, which is what the
+registers need. Tests cover unquoted dates, ids with a leading zero, lists of numbers and <code>true</code>.</td></tr>
+<tr><td>A new library rule makes <code>kb check</code> fail on a branch that did not touch <code>kb/</code>.</td><td>This is
+intended. The pull request that adds the rule also corrects <code>kb/</code> or sets the severity.</td></tr>
+</tbody>
+</table>
+
+<h2 id="migration">Migration plan</h2>
+<p>There are three pull requests, in this order. Each one is green and useful without the next.</p>
+<ol>
+<li><strong>The OKF library</strong> (groups 1 and 2), with the planning files of this change. It adds API and one advisory
+rule, and no existing result changes.</li>
+<li><strong>The hosting library</strong> (groups 3 and 4), with its tests on all platforms. Nothing uses it yet.</li>
+<li><strong>The tool</strong> (groups 5 to 8). The move and the formatting are two commits without a change of rules, and
+<code>kb check</code> gives the same report as before, byte for byte. Then the port replaces the check commands, and the old
+rules are deleted in the same commit. There is no switch between two checkers.</li>
+</ol>
+<p>To roll back, revert the third pull request. No data in <code>kb/</code> depends on the new tool, and the launcher path does
+not change.</p>
+</main>
+</body>
+</html>
