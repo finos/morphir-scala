@@ -138,10 +138,10 @@ otherwise, verify groups 1 and 2 with `./mill morphir.knowledge.okf.{jvm,js,nati
 
 ## 8. Integration
 
-- [ ] 8.1 Run `kb refresh markdown --add-missing` on a scratch knowledge base with a drifted entry, an entry without text and
+- [x] 8.1 Run `kb refresh markdown --add-missing` on a scratch knowledge base with a drifted entry, an entry without text and
   a missing entry, and verify that `kb check` then has no index finding. This is where the old loader and the new one meet.
 - [ ] 8.2 Run `mise run ci:local`, `mise run kb:sync` and `mise run openspec:verify`, and verify that all pass.
-- [ ] 8.3 With the tracking mode from `.claude/skills/squire/squire tracking status --quiet`, record the follow-up that moves
+- [x] 8.3 With the tracking mode from `.claude/skills/squire/squire tracking status --quiet`, record the follow-up that moves
   the other commands to the library's model and removes SnakeYAML and commonmark-java, and the follow-up for prefixed ids
   in the other commands, with `KnowledgeStore` and the `rekey` command (REG-3), and the follow-up for a JSON-RPC process
   with its first consumer (HOST-5). Update `morphir-efm` with the two
