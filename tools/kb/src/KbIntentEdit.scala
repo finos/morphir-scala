@@ -1,8 +1,3 @@
-//| scalaVersion: 3.9.0
-//| moduleDeps: [KbIntent.scala]
-//| mvnDeps:
-//| - io.getkyo::kyo-core:1.0.0-RC7
-
 /** Writing intent: creating records, moving them between states, and regenerating the grouped index.
   *
   * Transitions demand their obligations up front — `release` requires a capability, `cancel` a reason — so the answer

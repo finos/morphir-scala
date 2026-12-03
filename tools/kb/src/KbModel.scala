@@ -1,9 +1,3 @@
-//| scalaVersion: 3.9.0
-//| mvnDeps:
-//| - io.getkyo::kyo-core:1.0.0-RC7
-//| - io.getkyo::kyo-system:1.0.0-RC7
-//| - org.yaml:snakeyaml:2.6
-
 /** Domain model for an Open Knowledge Format knowledge base.
   *
   * Pure data and pure functions only — see KbStore.scala for anything that touches the filesystem. Paths are

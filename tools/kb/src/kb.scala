@@ -1,9 +1,3 @@
-//| scalaVersion: 3.9.0
-//| mainClass: KbApp
-//| moduleDeps: [KbCheck.scala, KbScaffold.scala, KbRender.scala, KbIndex.scala, KbRefresh.scala, KbIntentEdit.scala, KbSync.scala]
-//| mvnDeps:
-//| - io.getkyo::kyo-case-app:1.0.0-RC7
-
 /** `kb` — knowledge base management for the Morphir knowledge base under `kb/`.
   *
   * CLI parsing and execution go through kyo-case-app; file access and process execution through kyo's `Path` and

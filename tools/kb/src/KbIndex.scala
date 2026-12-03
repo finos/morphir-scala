@@ -1,9 +1,3 @@
-//| scalaVersion: 3.9.0
-//| moduleDeps: [KbStore.scala]
-//| mvnDeps:
-//| - io.getkyo::kyo-core:1.0.0-RC7
-//| - org.xerial:sqlite-jdbc:3.53.2.1
-
 /** A SQLite index over the knowledge base.
   *
   * The index is **derived state**: everything in it is recomputed from the markdown, so it lives under `.dev/` and is

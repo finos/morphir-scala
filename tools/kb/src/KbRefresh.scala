@@ -1,8 +1,3 @@
-//| scalaVersion: 3.9.0
-//| moduleDeps: [KbScaffold.scala, KbIndex.scala, KbIntentEdit.scala]
-//| mvnDeps:
-//| - io.getkyo::kyo-core:1.0.0-RC7
-
 /** Bringing derived state back in line with the markdown.
   *
   * Two kinds of derived state exist in this knowledge base:

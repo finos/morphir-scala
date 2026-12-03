@@ -1,8 +1,3 @@
-//| scalaVersion: 3.9.0
-//| moduleDeps: [KbStore.scala]
-//| mvnDeps:
-//| - io.getkyo::kyo-core:1.0.0-RC7
-
 /** Creating bundles and concepts, and keeping indexes and logs in step.
   *
   * Scaffolding writes the frontmatter skeleton and wires the concept into its index and log. It deliberately does not

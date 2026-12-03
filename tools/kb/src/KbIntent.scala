@@ -1,8 +1,3 @@
-//| scalaVersion: 3.9.0
-//| moduleDeps: [KbScaffold.scala, KbCheck.scala]
-//| mvnDeps:
-//| - io.getkyo::kyo-core:1.0.0-RC7
-
 /** Intent management — features, enhancements and bugs recorded as prose with a lifecycle.
   *
   * The distinction this rests on: an **Intent** is future-tense and has a lifecycle; a **Capability** is present-tense

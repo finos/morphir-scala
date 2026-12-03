@@ -1,8 +1,3 @@
-//| scalaVersion: 3.9.0
-//| moduleDeps: [KbStore.scala]
-//| mvnDeps:
-//| - io.getkyo::kyo-core:1.0.0-RC7
-
 /** Decision Records — architectural decisions recorded as prose, with supersession rather than revision.
   *
   * The distinction this rests on, and why it is a third register alongside the two the knowledge base already had:

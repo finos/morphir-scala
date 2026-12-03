@@ -1,11 +1,3 @@
-//| scalaVersion: 3.9.0
-//| moduleDeps: [KbModel.scala]
-//| mvnDeps:
-//| - io.getkyo::kyo-core:1.0.0-RC7
-//| - org.yaml:snakeyaml:2.6
-//| - org.commonmark:commonmark:0.29.0
-//| - org.commonmark:commonmark-ext-footnotes:0.29.0
-
 /** Loading and parsing: filesystem to [[Kb]].
   *
   * Frontmatter is parsed with SnakeYAML (full YAML, so nested `sources` entries survive), and the body with

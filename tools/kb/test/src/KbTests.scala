@@ -1,16 +1,4 @@
-//| scalaVersion: 3.9.0
-//| mainClass: kyo.test.runner.Cli
-//| resources: [test-resources]
-//| moduleDeps: [kb.scala, KbIntentEdit.scala, KbRefresh.scala, KbRender.scala, KbSync.scala]
-//| mvnDeps:
-//| - io.getkyo::kyo-test-api:1.0.0-RC7
-//| - io.getkyo::kyo-test-runner:1.0.0-RC7
-
-/** Tests for the kb and intent skill code, using kyo-test — the same framework `langkit` and `kit` use.
-  *
-  * Mill's script mode exposes no test module (`mill test <script>` does not resolve), so the suite runs through
-  * kyo-test's own CLI runner as the script's `mainClass`. Suites are discovered by ServiceLoader, which is why
-  * `test-resources/META-INF/services/kyo.test.Test` lists them — **add a new suite there or it will never run.**
+/** Tests for the kb and intent commands, using kyo-test — the same framework the library modules use.
   *
   * {{{
   * mise run kb:test
@@ -1806,35 +1794,6 @@ class KbLinkSpec extends Test[Any]:
         yield
           val broken = findings.filter(f => f.check == "link-broken" && f.path.contains("b.md"))
           assert(broken.isEmpty, s"../a.md exists and should resolve, got ${broken.map(_.message)}")
-      }
-    }
-  }
-
-/** Guards the one way this suite can lie: a spec that exists but is never run.
-  *
-  * kyo-test discovers suites through `META-INF/services/kyo.test.Test` and nowhere else — its runner accepts no suite
-  * arguments. Forgetting an entry does not fail, it silently skips, and CI stays green over untested code. That is
-  * the same shape of silent rot the knowledge base checks exist to prevent, so it gets a check rather than a note.
-  */
-class KbMetaSpec extends Test[Any]:
-
-  "suite registry" - {
-    "lists every spec defined in KbTests.scala" in {
-      Path.run {
-        for
-          root <- Sync.defer(Path(sys.env.getOrElse("MILL_WORKSPACE_ROOT", sys.props.getOrElse("user.dir", "."))))
-          source <- (root / "KbTests.scala").read
-          registry <- (root / "test-resources" / "META-INF" / "services" / "kyo.test.Test").read
-        yield
-          val defined = raw"class\s+(\w+)\s+extends\s+Test\[".r.findAllMatchIn(source).map(_.group(1)).toSet
-          val registered =
-            registry.linesIterator.map(_.trim).filter(l => l.nonEmpty && !l.startsWith("#")).toSet
-          assert(defined.nonEmpty, "found no suites in KbTests.scala — has the file moved?")
-          assert(
-            defined == registered,
-            s"registry and source disagree.\n  defined but never run: ${(defined -- registered).toSeq.sorted}" +
-              s"\n  registered but absent: ${(registered -- defined).toSeq.sorted}"
-          )
       }
     }
   }

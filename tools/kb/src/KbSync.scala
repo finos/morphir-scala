@@ -1,9 +1,3 @@
-//| scalaVersion: 3.9.0
-//| moduleDeps: [KbScaffold.scala, KbCheck.scala]
-//| mvnDeps:
-//| - io.getkyo::kyo-core:1.0.0-RC7
-//| - org.yaml:snakeyaml:2.6
-
 /** Vendoring external documents into a bundle, and projecting them back out.
   *
   * A bundle may declare a `sync.yaml` naming an upstream repository and the paths it mirrors. Markdown lands as OKF
