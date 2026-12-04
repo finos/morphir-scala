@@ -92,7 +92,7 @@ class ReadmeTests extends Test[Any]:
     "index.md"              -> "---\nokf_version: \"0.3\"\nrecord_prefixes: {UI: Screens}\n---\n\n# Decisions\n",
     "0001-use-csv.md"       -> "---\ntype: Decision Record\nstate: Superseded\nsuperseded_by: /0002-use-yaml.md\n---\n",
     "0002-use-yaml.md"      -> "---\ntype: Decision Record\nstate: Accepted\n---\n",
-    "UI-0001-local-host.md" -> "---\ntype: Decision Record\nstate: Accepted\n---\n"
+    "UI-0001-local-host.md" -> "---\ntype: Decision Record\nstate: Accepted\nformer_ids: [\"0003\"]\n---\n"
   )
 
   val records: Result[OkfError, BundleRecords] =
@@ -103,7 +103,8 @@ class ReadmeTests extends Test[Any]:
         states = Chunk("Proposed", "Accepted", "Superseded"),
         supersededStates = Chunk("Superseded"),
         supersedesKey = Present("supersedes"),
-        prefixesKey = Present("record_prefixes")
+        prefixesKey = Present("record_prefixes"),
+        formerIdsKey = Present("former_ids")
       )
       bundle <- Bundle.parse("adr", adr)
       label  <- BundleLabel.parse("adr")
@@ -145,6 +146,10 @@ class ReadmeTests extends Test[Any]:
       assert(found.records.map(_.show) == Chunk("0001", "0002", "UI-0001"))
       assert(found.unregistered.isEmpty)
       assert(issues == Chunk(("0001", "0002", "supersedes")))
+      val host = found.records.filter(_.show == "UI-0001")
+      assert(found.find("ui-1") == Fixtures.found(host(0).id.map(FoundRecords.ById(_, host))))
+      assert(found.find("3") == Fixtures.found(found.register.readId("0003").map(FoundRecords.ByFormerId(_, host))))
+      assert(found.nextId(Absent).show == "0004")
     }
     "shows the finding of its merge" in
       assert(

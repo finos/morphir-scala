@@ -9,12 +9,12 @@ requests, and each group is green on its own. Verify group 1 with `./mill morphi
 
 ## 1. OKF library: find and number records (ID-1, ID-2)
 
-- [ ] 1.1 Add `Register.formerIdsKey` and `BundleRecords.formerIds`. Verify with a test for each scenario of "Keep the former
+- [x] 1.1 Add `Register.formerIdsKey` and `BundleRecords.formerIds`. Verify with a test for each scenario of "Keep the former
   ids of a record".
-- [ ] 1.2 Add `readId`, `idOfFile`, `find` and `nextId` to `Register`, over the parsers of `RecordId`, and `find` and `nextId` to
+- [x] 1.2 Add `readId`, `idOfFile`, `find` and `nextId` to `Register`, over the parsers of `RecordId`, and `find` and `nextId` to
   `BundleRecords`, over those of `Register`. Verify with a test for each scenario of "Read an id that a person writes", "Find
   the records that a person means" and "Give the next free id".
-- [ ] 1.3 Update the README section about registers, with the example in `ReadmeTests`, and `CHANGELOG.md`. Verify with
+- [x] 1.3 Update the README section about registers, with the example in `ReadmeTests`, and `CHANGELOG.md`. Verify with
   `./mill --ticker false -i ci.lint`.
 
 ## 2. Hosting library: the store (STO-1)

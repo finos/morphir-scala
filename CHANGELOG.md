@@ -30,7 +30,8 @@ a release.
   of a pack with a fixture run. A parity suite runs the 34 rule-pack tests of mission-control.
 - `morphir-knowledge-okf` reads the concepts of one type as the records of a `Register`, such as decision records: ids,
   states, duplicate ids, successors and predecessors. An id can have a prefix, such as `UI-0002`, that the root index of
-  the bundle registers.
+  the bundle registers. A record can keep the ids that it had before. A register finds the records that a person means by
+  an id such as `ui-2`, and gives the next free id.
 - `morphir-knowledge-okf` can know paths of the store that are in no bundle (`Knowledge.withOthers`), so a link to them is
   not broken. `Knowledge.pathOf` gives the place of a document in the store, `RulePlan.profiles` gives the profiles of a
   plan, and `Concept.texts` gives the text of any frontmatter key as written.
