@@ -15,6 +15,7 @@
 import caseapp.*
 import caseapp.core.app.CommandsEntryPoint
 import kyo.*
+import morphir.knowledge.okf.IdPrefix
 import java.time.LocalDate
 
 // ------------------------------------------------------------------ options
@@ -159,6 +160,8 @@ case class IntentNewOpts(
     @HelpMessage("Marks a compatibility break — orthogonal to kind") breaking: Boolean = false,
     @HelpMessage("GitHub issue number this came from") issue: Option[String] = None,
     @HelpMessage("Tag (repeatable)") tag: List[String] = Nil,
+    @HelpMessage("Id prefix for the area of the work, e.g. UI. `record_prefixes` in the root index registers it")
+    prefix: Option[String] = None,
     @HelpMessage("Override today's date (YYYY-MM-DD)") date: Option[String] = None
 )
 
@@ -173,7 +176,7 @@ case class IntentListOpts(
 
 case class IntentShowOpts(
     @Recurse common: CommonOpts = CommonOpts(),
-    @HelpMessage("Intent id or slug, e.g. 0007") id: Option[String] = None
+    @HelpMessage("Intent id or slug, e.g. 0007 or UI-0001") id: Option[String] = None
 )
 
 case class IntentCheckOpts(
@@ -225,6 +228,13 @@ case class DecisionShowOpts(
     @HelpMessage("Bundle to look in — required when an id means a record in more than one") bundle: Option[String] =
       None,
     @HelpMessage("Also include the document body") body: Boolean = false
+)
+
+case class RecordRekeyOpts(
+    @Recurse common: CommonOpts = CommonOpts(),
+    @HelpMessage("Give the record the next free id of this prefix, e.g. UI") prefix: Option[String] = None,
+    @HelpMessage("Give the record exactly this id, e.g. UI-0007") id: Option[String] = None,
+    @HelpMessage("Write the files. Without it, the command only shows what would change") write: Boolean = false
 )
 
 case class SyncCommonOpts(
@@ -379,7 +389,7 @@ object KbCli:
   def withIntent[A](kbOpt: Option[String])(f: (
       Kb,
       Bundle
-  ) => A < (Sync & Abort[Throwable])): A < (Sync & Abort[Throwable]) =
+  ) => A < (Async & Abort[Throwable])): A < (Async & Abort[Throwable]) =
     for
       root <- resolveKb(kbOpt)
       kb   <- KbStore.load(root)
@@ -460,11 +470,11 @@ object KbCli:
       json: Boolean,
       id: String,
       dateOpt: Option[String]
-  )(build: Intent => KbIntentEdit.Transition): Unit < (Sync & Abort[Throwable]) =
+  )(build: Intent => KbIntentEdit.Transition): Unit < (Async & Abort[Throwable]) =
     withIntent(kbOpt) { (kb, b) =>
-      KbIntent.find(b, id) match
-        case None    => fail(s"no intent `$id` in ${b.label}")
-        case Some(i) =>
+      KbRecords.toChange(id, KbIntent.find(b, id), KbIntent.wording(b, id)) match
+        case Left(error) => fail(error)
+        case Right(i)    =>
           val t = build(i)
           KbIntentEdit.transition(kb, b, i, t, today(dateOpt)).map {
             case Left(err)   => fail(err)
@@ -480,6 +490,14 @@ object KbCli:
                   .andThen(Console.printLine("  run `kb refresh` to regenerate the intent index"))
           }
     }
+
+  /** Shows a record, and says on the standard error stream when the text was a former id. */
+  def show[R](found: Either[String, (R, Option[String])])(render: R => String): Unit < (Sync & Abort[Throwable]) =
+    found match
+      case Left(error)           => fail(error)
+      case Right((record, note)) =>
+        Sync.defer(note.foreach(text => java.lang.System.err.println(s"note: $text")))
+          .andThen(Console.print(render(record)))
 
   /** Reports the error and exits non-zero, rather than dumping a kyo stack trace at the user. */
   def fail(msg: String): Unit < Sync =
@@ -521,8 +539,35 @@ object KbApp extends CommandsEntryPoint:
       IntentCancelCmd,
       IntentSupersedeCmd,
       DecisionListCmd,
-      DecisionShowCmd
+      DecisionShowCmd,
+      RecordRekeyCmd
     )
+
+  object RecordRekeyCmd extends KyoCommand[RecordRekeyOpts]:
+    override def name  = "record rekey"
+    override def names = List(List("record", "rekey"))
+    run { (o: RecordRekeyOpts, rest: caseapp.RemainingArgs) =>
+      val program: Unit < (Async & Abort[Throwable]) =
+        rest.remaining match
+          case Seq(text) =>
+            for
+              now  <- KbCli.now(None, None)
+              root <- KbCli.resolveKb(o.common.kb)
+              kb   <- KbStore.load(root)
+              asked = KbRekey.find(kb, text).flatMap(record => KbRekey.newId(record, o.prefix, o.id).map((record, _)))
+              _ <- asked match
+                case Left(error)         => KbCli.fail(error)
+                case Right((record, id)) =>
+                  Abort.run[Throwable](KbRekey.run(kb, record, id, o.write, now)).map {
+                    case Result.Success(outcome) =>
+                      Console.print(if o.common.json then KbRekey.renderJson(outcome) else KbRekey.renderText(outcome))
+                    case Result.Failure(error) => KbCli.fail(error.getMessage)
+                    case Result.Panic(error)   => Abort.panic(error)
+                  }
+            yield ()
+          case _ => KbCli.fail("give one record, e.g. `kb record rekey 0036 --prefix UI`")
+      program
+    }
 
   object DecisionListCmd extends KyoCommand[DecisionListOpts]:
     override def name  = "decision list"
@@ -551,15 +596,9 @@ object KbApp extends CommandsEntryPoint:
           for
             root <- KbCli.resolveKb(o.common.kb)
             kb   <- KbStore.load(root)
-            _    <- KbDecision.findAll(kb, id, o.bundle) match
-              case Seq()  => KbCli.fail(s"no decision record `$id`")
-              case Seq(d) => Console.print(KbDecision.renderShow(d, o.body, o.common.json))
-              // Ids are unique per bundle, so the same number can name a different decision in each. Picking one
-              // would be silent and wrong; say which bundles have it and let the caller name one.
-              case many => KbCli.fail(
-                  s"`$id` names a decision record in ${many.size} bundles — pass --bundle to choose:\n" +
-                    many.map(d => s"  ${d.bundle}  ${d.slug}").mkString("\n")
-                )
+            _    <- KbCli.show(KbRecords.toShow(id, KbDecision.find(kb, id, o.bundle), KbDecision.wording(id)))(
+              KbDecision.renderShow(_, o.body, o.common.json)
+            )
           yield ()
     }
 
@@ -800,7 +839,15 @@ object KbApp extends CommandsEntryPoint:
         IntentKind.parse(o.kind) match
           case None    => KbCli.fail(s"unknown kind `${o.kind}` — one of ${IntentKind.names}")
           case Some(k) =>
-            KbIntentEdit.create(b, o.title, o.description, k, o.breaking, o.issue, o.tag, KbCli.today(o.date)).map {
+            val today                                                                = KbCli.today(o.date)
+            val prefix: Either[String, Maybe[IdPrefix]] < (Async & Abort[Throwable]) = o.prefix match
+              case Some(text) => KbIntentEdit.registeredPrefix(kb, b, text).map(_.map(Present(_)))
+              case None       => Right(Absent)
+            prefix.map {
+              case Left(error) => Left(error)
+              case Right(area) =>
+                KbIntentEdit.create(b, o.title, o.description, k, o.breaking, o.issue, o.tag, today, area)
+            }.map {
               case Left(err)   => KbCli.fail(err)
               case Right(file) =>
                 if o.common.json then
@@ -838,9 +885,9 @@ object KbApp extends CommandsEntryPoint:
         case None     => KbCli.fail("give an intent id, e.g. `kb intent show 0007`")
         case Some(id) =>
           KbCli.withIntent(o.common.kb) { (kb, b) =>
-            KbIntent.find(b, id) match
-              case None    => KbCli.fail(s"no intent `$id` in ${b.label}")
-              case Some(i) => Console.print(KbIntent.renderShow(kb, i, o.common.json))
+            KbCli.show(KbRecords.toShow(id, KbIntent.find(b, id), KbIntent.wording(b, id)))(
+              KbIntent.renderShow(kb, _, o.common.json)
+            )
           }
     }
 

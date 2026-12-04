@@ -18,6 +18,8 @@
  */
 
 import kyo.*
+import morphir.knowledge.hosting.RecordProfile
+import morphir.knowledge.okf.{FoundRecords, RecordId}
 import java.time.LocalDate
 
 enum DecisionState:
@@ -48,16 +50,22 @@ object DecisionType:
 case class Decision(doc: Doc, bundle: String):
   private def fm = doc.fm
 
-  /** Leading digits of the filename, e.g. `0004` from `0004-bridge-nothing.md`. Empty when there are none. */
-  def id: String                   = doc.name.takeWhile(_.isDigit)
+  /** The id of the register, when the file name starts with one. */
+  def recordId: Maybe[RecordId] = KbRecords.id(RecordProfile.decisions, doc)
+
+  /** The id as text, e.g. `0004` from `0004-bridge-nothing.md`. Empty when there is none. */
+  def id: String                   = recordId.fold("")(_.show)
   def slug: String                 = doc.name.stripSuffix(".md")
   def title: String                = doc.displayTitle
   def description: Option[String]  = fm.description
   def state: Option[DecisionState] = fm.str("state").flatMap(DecisionState.parse)
   def decided: Option[LocalDate]   = date("decided")
-  def supersedes: List[String]     = fm.strList("supersedes").map(normalizeId)
 
-  /** As written: a path to the successor, or a legacy id. [[Supersession]] resolves it. */
+  /** The ids of the entries. `4`, `0004` and `0004-some-slug` are the same one. */
+  def supersedes: List[String] =
+    fm.strList("supersedes").map(raw => KbRecords.idIn(RecordProfile.decisions, raw).fold(raw.trim)(_.show))
+
+  /** As written: a path to the successor, or a legacy id. */
   def supersededBy: Option[String] = fm.supersededBy
   def reason: Option[String]       = fm.str("reason")
   def tags: List[String]           = fm.tags
@@ -68,41 +76,33 @@ case class Decision(doc: Doc, bundle: String):
       catch case _: Exception => None
     )
 
-  /** Accepts `4`, `0004` and `0004-some-slug` alike, so a human writing `supersedes: [2]` is not punished. */
-  private def normalizeId(raw: String): String =
-    val head = raw.trim.takeWhile(_.isDigit)
-    if head.isEmpty then raw.trim else f"${head.toInt}%04d"
-
 object KbDecision:
 
   def decisions(kb: Kb): Seq[Decision] =
     kb.concepts.collect {
       case (b, d) if d.fm.`type`.exists(_.equalsIgnoreCase(DecisionType.Name)) => Decision(d, b.label)
-    }.sortBy(d => (d.bundle, d.id, d.slug))
+    }.sortBy(d => (d.bundle, d.recordId.toOption, d.slug))
 
   def decisionsIn(kb: Kb, bundle: String): Seq[Decision] =
     decisions(kb).filter(_.bundle == bundle)
 
   /**
-   * Every record an id or slug could mean, optionally narrowed to one bundle.
+   * The records that an id or a file name names, in all bundles or in one.
    *
-   * Plural rather than `Option` on purpose. Ids are unique per bundle, not across the knowledge base — `duplicates`
-   * only complains within a bundle — so `0001` genuinely names several records once there is more than one bundle with
-   * decisions in it. Returning the first in sort order would show an unrelated decision with no hint that a choice had
-   * been made; callers are expected to reject an ambiguous answer instead.
+   * An id is unique in its bundle and not in the knowledge base, so `0001` can name several records. A command does not
+   * take the first one, because that could be an unrelated decision. [[KbRecords]] makes it an error.
    */
-  def findAll(kb: Kb, id: String, bundle: Option[String] = None): Seq[Decision] =
-    val wanted = id.trim
-    val padded = wanted.takeWhile(_.isDigit).toIntOption.map(i => f"$i%04d")
-    decisions(kb)
-      .filter(d => bundle.forall(b => d.bundle == b || d.bundle.endsWith(s"/$b")))
-      .filter(d => d.slug == wanted || d.id == wanted || padded.contains(d.id))
+  def find(kb: Kb, text: String, bundle: Option[String] = None): FoundRecords[Decision] =
+    val all = decisions(kb).filter(d => bundle.forall(b => d.bundle == b || d.bundle.endsWith(s"/$b")))
+    RecordProfile.decisions.find(text, Chunk.from(all))(d => KbRecords.names(RecordProfile.decisions, d.doc))
 
-  /** The unambiguous match, or None when there is none — or when there is more than one. */
-  def find(kb: Kb, id: String, bundle: Option[String] = None): Option[Decision] =
-    findAll(kb, id, bundle) match
-      case Seq(one) => Some(one)
-      case _        => None
+  def wording(text: String): KbRecords.Wording[Decision] =
+    KbRecords.Wording(
+      none = s"no decision record `$text`",
+      several = "decision records. Give a file name, or pass --bundle to choose",
+      id = _.id,
+      line = d => s"${d.bundle}  ${d.slug}"
+    )
 
   // ---------------------------------------------------------------- rendering
 
@@ -111,21 +111,23 @@ object KbDecision:
       ujson.write(ujson.Arr.from(ds.map(toJson)), indent = 2) + "\n"
     else if ds.isEmpty then "no decision records\n"
     else
-      val sb = StringBuilder()
+      val sb     = StringBuilder()
+      val width  = KbRecords.idColumn(ds.map(_.id))
+      val indent = " " * (width + 3)
       DecisionState.displayOrder.foreach { st =>
         val group = ds.filter(_.state.contains(st))
         if group.nonEmpty then
           sb ++= s"\n${st.toString} (${group.size})\n"
           group.foreach { d =>
-            sb ++= f"  ${d.id}%-6s ${d.title}\n"
-            d.description.foreach(x => sb ++= s"         $x\n")
-            d.supersededBy.foreach(x => sb ++= s"         superseded by $x\n")
+            sb ++= s"  ${d.id.padTo(width, ' ')} ${d.title}\n"
+            d.description.foreach(x => sb ++= s"$indent$x\n")
+            d.supersededBy.foreach(x => sb ++= s"${indent}superseded by $x\n")
           }
       }
       val unstated = ds.filter(_.state.isEmpty)
       if unstated.nonEmpty then
         sb ++= s"\nNo state (${unstated.size})\n"
-        unstated.foreach(d => sb ++= f"  ${d.id}%-6s ${d.title}\n")
+        unstated.foreach(d => sb ++= s"  ${d.id.padTo(width, ' ')} ${d.title}\n")
       sb ++= s"\n${ds.size} decision record(s)\n"
       sb.toString
 

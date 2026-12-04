@@ -11,6 +11,8 @@
  */
 
 import kyo.*
+import morphir.knowledge.hosting.RecordProfile
+import morphir.knowledge.okf.{FoundRecords, IdPrefix, RecordId, RecordNames}
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -86,8 +88,13 @@ object IntentConfig:
     )
 
 case class Intent(doc: Doc):
-  private def fm                  = doc.fm
-  def id: String                  = doc.name.takeWhile(_.isDigit)
+  private def fm = doc.fm
+
+  /** The id of the register, when the file name starts with one. */
+  def recordId: Maybe[RecordId] = KbRecords.id(RecordProfile.intents, doc)
+
+  /** The id as text, e.g. `0007` or `UI-0001`. Empty when there is none. */
+  def id: String                  = recordId.fold("")(_.show)
   def slug: String                = doc.name.stripSuffix(".md")
   def title: String               = doc.displayTitle
   def description: Option[String] = fm.description
@@ -103,7 +110,7 @@ case class Intent(doc: Doc):
   def issue: Option[String]         = fm.str("issue")
   def capability: Option[String]    = fm.str("capability")
 
-  /** As written: a path to the successor, or a legacy id. [[KbIntent.supersession]] resolves it. */
+  /** As written: a path to the successor, or a legacy id. [[KbIntent.successors]] resolves it. */
   def supersededBy: Option[String] = fm.supersededBy
   def reason: Option[String]       = fm.str("reason")
   def artifacts: List[String]      = fm.strList("artifacts")
@@ -135,20 +142,40 @@ object KbIntent:
   def config(b: Bundle): IntentConfig = IntentConfig.from(b.index.fm)
 
   def intents(b: Bundle): Seq[Intent] =
-    b.concepts.filter(_.fm.`type`.exists(_.equalsIgnoreCase("Intent"))).map(Intent(_)).sortBy(_.slug)
+    b.concepts.filter(_.fm.`type`.exists(_.equalsIgnoreCase("Intent"))).map(Intent(_))
+      .sortBy(i => (i.recordId.toOption, i.slug))
 
-  def nextId(b: Bundle): String =
-    val used = intents(b).flatMap(_.id.toIntOption)
-    f"${(used.maxOption.getOrElse(0) + 1)}%04d"
+  /** The next free id of a prefix, or without a prefix. */
+  def nextId(b: Bundle, prefix: Maybe[IdPrefix] = Absent): RecordId =
+    RecordProfile.intents.nextId(prefix, Chunk.from(intents(b)).map(names))
 
-  def find(b: Bundle, idOrSlug: String): Option[Intent] = findAll(b, idOrSlug).headOption
+  /** The intents that an id or a file name names. Two branches can each take the next id, so they can be several. */
+  def find(b: Bundle, text: String): FoundRecords[Intent] =
+    RecordProfile.intents.find(text, Chunk.from(intents(b)))(names)
 
-  /** Every intent an id or slug could mean. Two branches can each take the next id, so an id can name two records. */
-  def findAll(b: Bundle, idOrSlug: String): Seq[Intent] =
-    val needle = idOrSlug.trim
-    intents(b).filter(i => i.id == needle || i.slug == needle || i.id == f"${needle.toIntOption.getOrElse(-1)}%04d")
+  private def names(i: Intent): RecordNames = KbRecords.names(RecordProfile.intents, i.doc)
 
-  def supersession(b: Bundle): Supersession[Intent] = Supersession(intents(b), _.doc, _.id)
+  def wording(b: Bundle, text: String): KbRecords.Wording[Intent] =
+    KbRecords.Wording(
+      none = s"no intent `$text` in ${b.label}",
+      several = "intents. Give a file name",
+      id = _.id,
+      line = _.slug
+    )
+
+  /**
+   * The intents that the `superseded_by` of one names. It is a path (OKF v0.3 §5.4), or an id in the older form, which
+   * can name several.
+   */
+  def successors(b: Bundle, i: Intent): Seq[Intent] =
+    i.supersededBy.toSeq.flatMap { written =>
+      RecordProfile.intents.readId(written) match
+        case Present(id) => intents(b).filter(_.recordId.contains(id))
+        case Absent      =>
+          // As texts, because the last segment of a resolved path can have a `/` in it.
+          val target = KbStore.resolveLink(i.doc, LinkRef("", written, 1)).map(KbPath.render)
+          intents(b).filter(other => target.contains(KbPath.render(other.doc.file)))
+    }
 
   /** None when the reference resolves; Some(message) when it does not. */
   def resolveRef(kb: Kb, ref: DocRef): Option[String] =
@@ -171,14 +198,15 @@ object KbIntent:
       ) + "\n"
     else if items.isEmpty then "no matching intent\n"
     else
-      val sb = StringBuilder()
+      val sb    = StringBuilder()
+      val width = KbRecords.idColumn(items.map(_.id))
       IntentState.displayOrder.foreach { st =>
         val group = items.filter(_.state.contains(st))
         if group.nonEmpty then
           sb ++= s"\n${st.toString.toUpperCase} (${group.size})\n"
           group.foreach { i =>
             val flags = (if i.breaking then Seq("breaking") else Nil) ++ i.kind.map(_.label).toSeq
-            sb ++= f"  ${i.id}%-6s ${i.title}%-48s ${flags.mkString(", ")}\n"
+            sb ++= f"  ${i.id.padTo(width, ' ')} ${i.title}%-48s ${flags.mkString(", ")}\n"
           }
       }
       val orphan = items.filter(_.state.isEmpty)

@@ -55,13 +55,31 @@ object KbFixtures:
 
   /** Starts the real command in a subprocess on this classpath. It gives the exit code and the combined output. */
   def command(kbRoot: Path, args: String*): (Int, String) < Sync =
+    process(kbRoot, args*).map(ended => (ended.exit, ended.out + ended.err))
+
+  /** The end of a process, with the text of each of its streams. */
+  final case class Ended(exit: Int, out: String, err: String)
+
+  def process(kbRoot: Path, args: String*): Ended < Sync =
+    val launcher = java.nio.file.Path.of(sys.props("java.home"), "bin", "java").toString
+    start(Seq(launcher, "-cp", sys.props("java.class.path"), "KbApp") ++ args ++ Seq("--kb", kbRoot.toString))
+
+  def start(command: Seq[String]): Ended < Sync =
     Sync.defer {
-      val launcher = java.nio.file.Path.of(sys.props("java.home"), "bin", "java").toString
-      val command  = Seq(launcher, "-cp", sys.props("java.class.path"), "KbApp") ++ args ++ Seq("--kb", kbRoot.toString)
-      val process  = ProcessBuilder(command*).redirectErrorStream(true).start()
-      val output   = String(process.getInputStream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)
-      (process.waitFor(), output)
+      // A file takes the second stream, because a process can wait when nobody reads one of two pipes.
+      val errors  = java.nio.file.Files.createTempFile("kb-test", ".err")
+      val process = ProcessBuilder(command*).redirectError(errors.toFile).start()
+      val output  = String(process.getInputStream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)
+      val exit    = process.waitFor()
+      val failure = java.nio.file.Files.readString(errors)
+      java.nio.file.Files.delete(errors)
+      Ended(exit, output, failure)
     }
+
+  /** The only intent that a text names. */
+  def intentNamed(b: Bundle, text: String): Intent =
+    KbRecords.toChange(text, KbIntent.find(b, text), KbIntent.wording(b, text))
+      .fold(error => throw IllegalStateException(error), identity)
 
   /** A minimal knowledge base: one ordinary bundle, optionally an intent bundle alongside it. */
   def fixture(withIntent: Boolean): Path < (Sync & Abort[Throwable]) =
@@ -83,7 +101,7 @@ object KbFixtures:
       _  <- KbIntentEdit.create(b0, title, "Something.", kind, false, None, Nil, today)
       kb <- KbStore.load(kbRoot)
       b = KbIntent.findBundle(kb).get
-    yield (kbRoot, kb, b, KbIntent.find(b, "0001").get)
+    yield (kbRoot, kb, b, intentNamed(b, "0001"))
 
 import KbFixtures.*
 
@@ -349,8 +367,8 @@ class KbIntentSpec extends Test[Any]:
     "allocates ids sequentially" in {
       for (_, _, b, _) <- withOneIntent("First", IntentKind.Feature)
       yield
-        assert(KbIntent.nextId(b) == "0002")
-        assert(KbIntent.find(b, "1").map(_.id).contains("0001"), "findable by bare number")
+        assert(KbIntent.nextId(b).show == "0002")
+        assert(intentNamed(b, "1").id == "0001", "findable by bare number")
     }
   }
 
@@ -426,7 +444,7 @@ class KbIntentSpec extends Test[Any]:
         _  <- KbIntentEdit.setKeys(i.doc.file, extra.map((k, v) => k -> Some(v)))
         kb <- KbStore.load(kbRoot)
         b = KbIntent.findBundle(kb).get
-      yield (kb, b, KbIntent.find(b, "0001").get)
+      yield (kb, b, intentNamed(b, "0001"))
 
     def supersessionFindings(extra: (String, String)*): Seq[Finding] < (Async & Abort[Throwable]) =
       oldAndNew(extra*).map((kb, _, _) =>
@@ -1599,6 +1617,9 @@ class KbSyncSpec extends Test[Any]:
 
 class KbDecisionSpec extends Test[Any]:
 
+  private def shown(kb: Kb, text: String, bundle: Option[String] = None): Either[String, Decision] =
+    KbRecords.toShow(text, KbDecision.find(kb, text, bundle), KbDecision.wording(text)).map((decision, _) => decision)
+
   /**
    * Writes a decision record straight to disk. Scaffolding one would go through `addConcept`, but these tests care
    * about the frontmatter the checks read, not about how it got there.
@@ -1642,7 +1663,7 @@ class KbDecisionSpec extends Test[Any]:
         assert(ds.head.id == "0001", s"id was ${ds.head.id}")
         assert(ds.head.state.contains(DecisionState.Accepted))
         assert(ds.head.decided.map(_.toString).contains("2026-07-28"))
-        assert(KbDecision.find(kb, "1").exists(_.id == "0001"), "a bare `1` should find 0001")
+        assert(shown(kb, "1").map(_.id) == Right("0001"), "a bare `1` should find 0001")
     }
 
     // Ids are unique per bundle, not globally — `duplicates` only complains within one. Returning the first in sort
@@ -1658,12 +1679,11 @@ class KbDecisionSpec extends Test[Any]:
         kb       <- KbStore.load(kbRoot)
         findings <- registerFindings(kb)
       yield
-        assert(KbDecision.findAll(kb, "0001").size == 2, "both bundles number a record 0001")
-        assert(KbDecision.find(kb, "0001").isEmpty, "an ambiguous id resolves to nothing")
         assert(
-          KbDecision.find(kb, "0001", Some("other")).exists(_.slug == "0001-there"),
-          "--bundle disambiguates"
+          shown(kb, "0001").left.exists(error => error.contains("0001-here") && error.contains("0001-there")),
+          "both bundles number a record 0001"
         )
+        assert(shown(kb, "0001", Some("other")).map(_.slug) == Right("0001-there"), "--bundle disambiguates")
         assert(findings.forall(_.check != "decision-duplicate-id"), "same id in two bundles is legal")
     }
 
@@ -1743,8 +1763,8 @@ class KbDecisionSpec extends Test[Any]:
         kb <- KbStore.load(kbRoot)
         findings <- registerFindings(kb)
       yield
-        val newer = KbDecision.find(kb, "0002").get
-        assert(newer.supersedes == List("0001"), s"got ${newer.supersedes}")
+        val newer = shown(kb, "0002").map(_.supersedes)
+        assert(newer == Right(List("0001")), s"got $newer")
         assert(findings.isEmpty, s"expected none, got ${findings.map(_.check)}")
     }
 
