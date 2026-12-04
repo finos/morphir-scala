@@ -8,9 +8,10 @@ breaking: false
 created: 2026-08-21
 state_since: 2026-08-22
 tags: [github, ui, web, electron, appkit]
+former_ids: ["0036"]
 ---
 
-# 0036: Local web host and GitHub connection settings
+# UI-0001: Local web host and GitHub connection settings
 
 Let browser and Electron users submit, validate, remember, and remove a GitHub.com token without exposing it
 outside the host process.

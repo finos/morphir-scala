@@ -36,7 +36,7 @@ They also do not go through a symbolic link below `kb/bundles/`.
 | `stray-markdown` | A `.md` file under `bundles/` belongs to no bundle | Either its directory is missing `okf_version` in `index.md`, or the file is misplaced |
 | `link-escapes-bundle` | A bundle-relative link climbs above the bundle root with `..` | Use an ordinary relative path to reach another bundle. Such a link often still resolves, so `link-broken` stays silent while the link means something other than it says |
 | `decision-no-id` | A decision record's filename does not start with an id | Rename it `NNNN-slug.md` or `PREFIX-NNNN-slug.md` |
-| `decision-duplicate-id` | Two decision records in one bundle share an id | Renumber one. Ids are unique per bundle, not globally |
+| `decision-duplicate-id` | Two decision records in one bundle share an id | Give one a new id with `kb record rekey`. Ids are unique per bundle, not globally |
 | `decision-prefix-unregistered` | The root index of the bundle does not register the prefix of the id, such as `UI` in `UI-0002` | Correct the filename, or register the prefix in `record_prefixes` with a text that says what it is for |
 | `record-prefix-invalid` | An entry of `record_prefixes` in a root index is not an upper-case prefix with a text | Write `UI: What it is for` |
 | `decision-state-unknown` | A decision record has no `state`, or one that is not recognized | One of `Proposed`, `Accepted`, `Superseded`, `Withdrawn` |
@@ -111,7 +111,7 @@ It reports findings about every bundle whose root index has `intent: true`. `rec
 | `intent-capability-malformed`, `intent-capability-unresolved` | error | The `capability` is not `bundle-label:/path.md`, or names no concept |
 | `intent-cancelled-no-reason` | error | A cancelled intent has no `reason` |
 | `intent-superseded-no-successor`, `intent-superseded-unknown` | error | A superseded intent has no `superseded_by`, or it names no intent of the bundle |
-| `intent-duplicate-id` | warn | Another intent of the bundle has the same id. Two branches can each take the next number |
+| `intent-duplicate-id` | warn | Another intent of the bundle has the same id, because two branches each took the next number. Give one a new id with `kb record rekey` |
 | `intent-released-no-capability-internal` | warn | Released internal work names no `capability`. That is correct when there is nothing to learn |
 | `intent-stale` | warn | The intent is in an active state for longer than `stale_after_days` of its bundle, or 60 days |
 | `intent-artifact-not-purl` | warn | An entry of `artifacts` is not a Package URL |

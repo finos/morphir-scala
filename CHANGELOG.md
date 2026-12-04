@@ -40,6 +40,8 @@ a release.
   `SourceHistory` (over git checkouts, or none) as Kyo capabilities, and a `CheckPlan`. `RecordProfile` has the rules for
   decision records and intents. A `RecordEditor` plans a new id for one record, with every reference to
   it, and a `KnowledgeStore` writes the plan when nothing changed since. It is for the JVM, Scala.js and Scala Native.
+- `kb record rekey` gives a decision record or an intent a new id, with every reference to it, and `kb intent new --prefix`
+  gives a new intent the next id of an area. The root index of the bundle registers the prefixes in `record_prefixes`.
 - The advisory rules of `morphir-knowledge-okf` have a new warning, `frontmatter-duplicate-key`. A document with a key
   that is there twice gives one more finding than before.
 
@@ -53,6 +55,9 @@ a release.
   fields and the exit codes stay, and some messages and lines change. `kb check` also reports the advisory rules that it did
   not have, such as `citation-unresolved` and `log-undated-section`. `kb intent check` warns about two intents with one id.
   A relative path in `--out`, `--refs`, `--kb` or `--db` now starts at the root of the repository.
+- Every `kb` command reads ids with a prefix, in any letter case, such as `ui-2` for `UI-0002`. `kb intent` commands now fail
+  when two intents share the id, and list both. They took the first one before. `intent show` and `decision show` follow an id
+  that a record had before.
 - The OpenSpec tasks use the pinned `mission-control-tools` 0.1.1 binary instead of the copied MoonBit script.
   The repository no longer installs MoonBit, and `mise run openspec:test` is removed; use `mise run openspec:verify`.
 - `mission-control-tools` moves from 0.1.1 to 0.1.3, which accepts OpenSpec 2.2 in `openspec:setup`. OpenSpec stays

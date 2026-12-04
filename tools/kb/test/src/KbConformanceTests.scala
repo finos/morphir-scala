@@ -308,9 +308,12 @@ class KbCheckCommandTests extends Test[Any]:
   private def run(files: (String, String)*)(args: String*): (Int, String) < (Async & Abort[Throwable]) =
     withStore(files.map((path, text) => (s"kb/bundles/demo/$path", text))*)(kb => command(kb.root, args*))
 
+  /** The report in an output that also has what the process wrote on the other stream. */
+  private def json(out: String): ujson.Value = ujson.read(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1))
+
   /** The `sync-*` findings of a JSON report. */
   private def sync(out: String): List[(String, String)] =
-    ujson.read(out.drop(out.indexOf('{')))("findings").arr.toList.map(f => (f("check").str, f("path").str))
+    json(out)("findings").arr.toList.map(f => (f("check").str, f("path").str))
       .filter((check, _) => check.startsWith("sync-"))
 
   private val broken  = "a.md" -> "---\ntype: T\ntitle: A\ndescription: B.\n---\n\nText.\n\n[x](/gone.md)\n"
@@ -319,7 +322,7 @@ class KbCheckCommandTests extends Test[Any]:
   "kb check" - {
     "writes the counts and the findings as JSON" in
       run(broken)("check", "--json").map { (exit, out) =>
-        val report = ujson.read(out.drop(out.indexOf('{')))
+        val report = json(out)
         val found  = report("findings").arr.filter(_("check").str == "link-broken").toList
         assert(exit != 0 && report("errors").num == 1)
         assert(report.obj.keySet == Set("errors", "warnings", "infos", "findings"))

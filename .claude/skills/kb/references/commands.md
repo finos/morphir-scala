@@ -344,7 +344,7 @@ Intent management. The *process* — states, kinds, obligations, when to reach f
 | Command | Flags |
 | ------- | ----- |
 | `intent init` | `--name` (default `intent`), `--system <purl>`, `--capability-bundle <label>`, `--stale-after-days` |
-| `intent new` | `--title`, `--description`, `--kind` (all required), `--breaking`, `--issue`, `--tag` |
+| `intent new` | `--title`, `--description`, `--kind` (all required), `--prefix`, `--breaking`, `--issue`, `--tag` |
 | `intent list` | `--state`, `--kind`, `--breaking`, `--open`, `--user-visible` |
 | `intent show <id>` | — |
 | `intent check` | `--strict`, `--date` |
@@ -355,7 +355,15 @@ Intent management. The *process* — states, kinds, obligations, when to reach f
 | `intent cancel <id>` | `--reason` |
 | `intent supersede <id>` | `--by <id>` |
 
-Ids are positional — `kb intent start 0007`, not `--id 0007`. All commands take `--json` and `--date`.
+Ids are positional — `kb intent start 0007`, not `--id 0007`. An id can be in any letter case and without the zeros in
+front, so `7` is `0007` and `ui-1` is `UI-0001`. The file name without `.md` works too, and is the way to name one of two
+intents that share an id: with the id, the command fails and lists both. All commands take `--json` and `--date`.
+
+With `--prefix UI`, a new intent gets the next free `UI-…` id. The root index of the bundle must register the prefix in
+[`record_prefixes`](./decisions.md#prefixes). Without the option, it gets the next number.
+
+When no intent has the id now, `intent show` finds the one that had it, and says so on stderr. The other commands fail and
+name the new id.
 
 ```bash
 .claude/skills/kb/kb intent new --title "WASM linking" --description "Link Scala.js output as a WASM module." --kind feature
@@ -365,8 +373,40 @@ Ids are positional — `kb intent start 0007`, not `--id 0007`. All commands tak
 .claude/skills/kb/kb intent release 0007 --capability morphir/morphir-scala:/wasm-linking.md
 ```
 
-`intent supersede` takes the successor's id and writes its path, with `status: deprecated`. When two intents share the
-id, give the slug. Moving an intent out of `Superseded` removes both keys.
+`intent supersede` takes the successor's id and writes its path, with `status: deprecated`. Moving an intent out of `Superseded` removes both keys.
 
 The transition verbs refuse up front when the target state's obligation is unmet, rather than letting `check` catch
 it later. Run `kb refresh` afterwards to regenerate the intent index.
+
+---
+
+## `record rekey`
+
+Gives one decision record or intent a new id, with every reference to it. Without `--write` it only shows what would change.
+
+| Flag | Meaning |
+| ---- | ------- |
+| `--prefix <P>` | The next free id of this prefix, such as `UI`. The root index of the bundle must register it |
+| `--id <id>` | Exactly this id, such as `UI-0007` or `0045`. Give `--prefix` or `--id`, not both |
+| `--write` | Write the files |
+
+The record is positional: its id, its file name without `.md`, or `bundle-label:/path.md`, which is always unambiguous.
+
+```bash
+.claude/skills/kb/kb record rekey 0036-some-slug --prefix UI
+```
+
+The output has three lists: each line that changes, the lines that have the old file name, and the lines that mention the old
+id. The command does not change the lines of the last two lists. Most are in text, where only a person can know which record
+the author meant. They include the tracked files outside `kb/bundles`, where the command searches for the old file name, and
+for the old id after the word `intent` or `decision`. Read them, and correct those that are links.
+
+There is no change when a reference would get another target, or when `kb check` or `kb intent check` would report more. The
+error then names the file and the line to correct first, such as a link from a mirrored document.
+
+`--write` needs `kb/bundles` in a git repository without uncommitted changes, so that git can restore every file. After it
+wrote the files, the command reads them and compares again. If that fails, the error has the command that restores them. Run
+`kb refresh` afterwards, because the generated index of the intents sorts by id.
+
+JSON gives `{kind, bundle, oldId, newId, oldFile, newFile, written, changes[{file, line, before[], after[]}],
+repositorySearched, mentions[{kind, file, line, text}]}`. The `kind` of a mention is `file-name` or `id`.

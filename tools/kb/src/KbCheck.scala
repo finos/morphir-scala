@@ -42,6 +42,13 @@ object KbCheck:
       now: java.time.Instant,
       allowDangling: Boolean = false
   ): Seq[Finding] < (Async & Abort[Throwable]) =
+    check(kb, plan(kb, now, allowDangling), refsRoot.fold(SourceHistory.none)(SourceHistory.checkouts)).map(findings)
+
+  /** What `kb check` and `kb intent check` check. The second one is left out when no bundle has intents. */
+  def plans(kb: Kb, now: java.time.Instant): Chunk[CheckPlan] =
+    plan(kb, now, allowDangling = false) +: Chunk.from(KbIntent.findBundle(kb)).map(_ => intentPlan(kb, now))
+
+  private def plan(kb: Kb, now: java.time.Instant, allowDangling: Boolean): CheckPlan =
     val mirrors = mirrorsOf(kb)
     val rules   = RulePlan.merge(
       base = Chunk(RuleSets.okfV03Conformance, RuleSets.advisory),
@@ -55,8 +62,7 @@ object KbCheck:
         disabled = Chunk(KbPolicy.ruleName("markdown-not-concept"))
       )
     )
-    val history = refsRoot.fold(SourceHistory.none)(SourceHistory.checkouts)
-    check(kb, CheckPlan(rules, mirrors, Present(Instant.fromJava(now))), history).map(findings)
+    CheckPlan(rules, mirrors, Present(Instant.fromJava(now)))
 
   /**
    * `kb intent check`: the findings about the bundles with `intent: true`, or None when there is no such bundle.
@@ -65,6 +71,13 @@ object KbCheck:
    * rule about `status: deprecated` too, and this command is complete without it.
    */
   def intents(kb: Kb, now: java.time.Instant): Option[Seq[Finding]] < (Async & Abort[Throwable]) =
+    check(kb, intentPlan(kb, now), SourceHistory.none).map { result =>
+      val bundles = result.knowledge.bundles.filter(RecordProfile.intents.appliesTo).map(_.label)
+      val about   = okf.Report(result.report.findings.filter(_.subject.bundle.forall(bundles.contains)))
+      Option.when(bundles.nonEmpty)(findings(result.copy(report = about)))
+    }
+
+  private def intentPlan(kb: Kb, now: java.time.Instant): CheckPlan =
     val mirrors = mirrorsOf(kb)
     val only    = "superseded-by-not-deprecated"
     val rules   = RulePlan.merge(
@@ -74,11 +87,13 @@ object KbCheck:
         severities = errors(Seq(only))
       )
     )
-    check(kb, CheckPlan(rules, mirrors, Present(Instant.fromJava(now))), SourceHistory.none).map { result =>
-      val bundles = result.knowledge.bundles.filter(RecordProfile.intents.appliesTo).map(_.label)
-      val about   = okf.Report(result.report.findings.filter(_.subject.bundle.forall(bundles.contains)))
-      Option.when(bundles.nonEmpty)(findings(result.copy(report = about)))
-    }
+    CheckPlan(rules, mirrors, Present(Instant.fromJava(now)))
+
+  /** The prefixes that the root index of a bundle registers for its records. */
+  def registeredPrefixes(kb: Kb, bundle: okf.BundleLabel): okf.RegisteredPrefixes < (Async & Abort[Throwable]) =
+    check(kb, CheckPlan(RulePlan.merge(Chunk.empty)), SourceHistory.none).map(
+      _.knowledge.bundle(bundle).fold(okf.RegisteredPrefixes())(RecordProfile.intents.in(_).prefixes)
+    )
 
   /**
    * What `kb refresh markdown` repairs. It uses the rules of `kb check`, so the two agree on what an index entry is.
@@ -118,18 +133,20 @@ object KbCheck:
     "source-path-missing"
   ).map(KbPolicy.ruleName)
 
-  /** The directory that holds the knowledge base is the store, so a path in a report starts with `kb/`. */
+  /** The store and the knowledge directory in it. The store holds `kb/`, so a path in a report starts with `kb/`. */
+  def location(kb: Kb): (Path, StorePath) < Abort[Throwable] =
+    Abort.get(StorePath.parse(kb.rel(kb.root / "bundles")).mapFailure(HostingException.InvalidKnowledge(_)))
+      .map(directory => (Path(kb.root.parts.dropRight(1)*), directory))
+
   private def check(kb: Kb, plan: CheckPlan, history: SourceHistory): CheckResult < (Async & Abort[Throwable]) =
-    val store = Path(kb.root.parts.dropRight(1)*)
     for
-      directory <-
-        Abort.get(StorePath.parse(kb.rel(kb.root / "bundles")).mapFailure(HostingException.InvalidKnowledge(_)))
-      checks <- Env.run(KnowledgeReader.disk(store, directory))(Env.run(history)(KnowledgeChecks.live))
-      result <- checks.check(plan)
+      (store, directory) <- location(kb)
+      checks             <- Env.run(KnowledgeReader.disk(store, directory))(Env.run(history)(KnowledgeChecks.live))
+      result             <- checks.check(plan)
     yield result
 
   /** The trees that each `sync.yaml` names. */
-  private def mirrorsOf(kb: Kb): MirrorPolicy =
+  def mirrorsOf(kb: Kb): MirrorPolicy =
     val trees = kb.bundles.flatMap(_.mirrorRoot).flatMap(root => StorePath.parse(kb.rel(root)).toMaybe.toChunk)
     MirrorPolicy(Chunk.from(trees), MirrorRules)
 

@@ -12,7 +12,7 @@ Browser and Electron clients use one `GitHubConnectionService` to establish a Gi
 process validates, stores, and uses the token. The UI receives only redacted connection status. Session-only use is
 the default. A user can choose operating-system-backed persistence.
 
-This Design Note is the narrative home for [intent 0036](../../../intent/0036-local-web-host-and-github-connection-settings.md).
+This Design Note is the narrative home for [intent UI-0001](../../../intent/UI-0001-local-web-host-and-github-connection-settings.md).
 It builds on the shipped token-provider and secret-reader design in
 [GitHub token providers and appkit secrets](./github-token-providers-and-appkit-secrets.md). It follows the UI
 store, signal, and view rules in [morphir-ui architecture](./morphir-ui-architecture.md).
@@ -265,7 +265,7 @@ risks before the capability is considered release-ready.
 
 ## Delivery
 
-[Intent 0036](../../../intent/0036-local-web-host-and-github-connection-settings.md) owns this capability. It builds
+[Intent UI-0001](../../../intent/UI-0001-local-web-host-and-github-connection-settings.md) owns this capability. It builds
 on the connector from [intent 0020](../../../intent/0020-github-graphql-connector.md), Electron appkit from
 [intent 0025](../../../intent/0025-electron-appkit.md), shared UI from
 [intent 0029](../../../intent/0029-morphir-ui-kyo-ui-client-library.md), and the desktop host from

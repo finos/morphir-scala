@@ -120,6 +120,16 @@ successor, with `status: deprecated`, as OKF v0.3 defines it.
 
 → [references/decisions.md](references/decisions.md) for the frontmatter, the checks and how to supersede one.
 
+**Giving a record a new id.** An id of a decision or an intent can have a prefix for its area, such as `UI-0002`, that the
+root index of the bundle registers. `kb record rekey` moves one record to a prefix, or repairs an id that two records share,
+and corrects every reference. Never rename a record by hand. Look at the preview first, and then add `--write`.
+
+```bash
+.claude/skills/kb/kb record rekey 0036-some-slug --prefix UI
+```
+
+→ [references/commands.md](references/commands.md#record-rekey) for what it changes, and what it only lists.
+
 **Mirroring an upstream repository.** A bundle may declare a `sync.yaml` and carry upstream's own files rather than
 a paraphrase of them. Markdown lands as concepts with an injected, fenced block of kb-owned frontmatter; everything
 else lands as byte-identical assets. `kb sync push` deletes exactly that fenced region, so what goes back upstream

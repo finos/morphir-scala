@@ -1,5 +1,14 @@
 # Log
 
+## 2026-12-03
+
+* **Update**: Registered the id prefixes `ENG`, `EXT`, `KB`, `RULE` and `UI` in the [index](/index.md).
+* **Removal**: Deleted a second file of the intent about the local web host. It was an old copy, with the number 0035 and the
+  state Refinement.
+* **Update**: Intent 0036 about the local web host is now
+  [UI-0001](/UI-0001-local-web-host-and-github-connection-settings.md). The number 0036 is only
+  [the conformance source](/0036-morphir-ir-and-morphir-test-tooling-as-a-conformance-spec-source.md).
+
 ## 2026-12-01
 
 * **Creation**: [0044](/0044-markdown-footnotes.md), Markdown footnotes (InProgress). It takes footnotes off the

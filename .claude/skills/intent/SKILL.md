@@ -74,6 +74,10 @@ is real work worth durable prose. Most issues never do.
 .claude/skills/kb/kb intent new --title "…" --description "…" --kind feature --issue 1234
 ```
 
+The work of an area can have a prefix in its id. `--prefix UI` gives the next free `UI-…` id, and `record_prefixes` in the root
+index of the intent bundle says which prefixes there are and what they are for. Use the one whose behavior changes, and none
+when no prefix fits.
+
 Then write the **Problem** section. Resist describing a solution there — the Feature Request template's Job Story
 form ("When *[trigger]*, I want to *[goal]*, so I can *[outcome]*") is a good discipline.
 
@@ -136,8 +140,9 @@ naming nothing. Warnings are staleness: an Intent sitting in Refinement or InPro
 `stale_after_days` is the honest signal that nobody is working on it. Move it on, or move it back to Backlog and say
 so.
 
-`intent-duplicate-id` is a warning that two intents have the same number. Two branches can each take the next one, so
-write the successor of an intent as a path and not as an id.
+`intent-duplicate-id` is a warning that two intents have the same id, because two branches each took the next one. Until one
+of them has a new id, every command refuses the shared one and lists the file names. Give one a new id with
+[`kb record rekey`](../kb/references/commands.md#record-rekey).
 
 Backlog is deliberately never stale. A backlog is *meant* to sit.
 
