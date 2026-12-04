@@ -68,7 +68,10 @@ object KbFixtures:
     Sync.defer {
       // A file takes the second stream, because a process can wait when nobody reads one of two pipes.
       val errors  = java.nio.file.Files.createTempFile("kb-test", ".err")
-      val process = ProcessBuilder(command*).redirectError(errors.toFile).start()
+      val builder = ProcessBuilder(command*).redirectError(errors.toFile)
+      // CI sets options that make a JVM print its flags before the output of the command.
+      Seq("JDK_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS").foreach(builder.environment.remove)
+      val process = builder.start()
       val output  = String(process.getInputStream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)
       val exit    = process.waitFor()
       val failure = java.nio.file.Files.readString(errors)
