@@ -116,6 +116,18 @@ final class BundleRecords private[okf] (val register: Register, val bundle: Plac
     if register.prefixesKey.isEmpty then Chunk.empty
     else records.filter(_.id.flatMap(_.prefix).exists(prefix => !prefixes.contains(prefix)))
 
+  /** The ids that a record had before, in the order as written. A text that is not an id is left out. */
+  def formerIds(record: RegisterRecord): Chunk[RecordId] = register.formerIds(names(record))
+
+  /** The records that a text names. See [[Register.find]]. */
+  def find(text: String): FoundRecords[RegisterRecord] = register.find(text, records)(names)
+
+  /** The next free id of the bundle. See [[Register.nextId]]. */
+  def nextId(prefix: Maybe[IdPrefix]): RecordId = register.nextId(prefix, records.map(names))
+
+  private def names(record: RegisterRecord): RecordNames =
+    RecordNames(record.name, register.formerIdsKey.toChunk.flatMap(record.document.texts))
+
   /** The state of a record, when the register knows it. */
   def stateOf(record: RegisterRecord): Maybe[StateName] = record.state.flatMap(register.stateOf)
 

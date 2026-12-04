@@ -225,7 +225,7 @@ val adr = Map(
   "index.md" -> "---\nokf_version: \"0.3\"\nrecord_prefixes: {UI: Screens}\n---\n\n# Decisions\n",
   "0001-use-csv.md" -> "---\ntype: Decision Record\nstate: Superseded\nsuperseded_by: /0002-use-yaml.md\n---\n",
   "0002-use-yaml.md" -> "---\ntype: Decision Record\nstate: Accepted\n---\n",
-  "UI-0001-local-host.md" -> "---\ntype: Decision Record\nstate: Accepted\n---\n"
+  "UI-0001-local-host.md" -> "---\ntype: Decision Record\nstate: Accepted\nformer_ids: [\"0003\"]\n---\n"
 )
 
 val records: Result[OkfError, BundleRecords] =
@@ -236,7 +236,8 @@ val records: Result[OkfError, BundleRecords] =
       states = Chunk("Proposed", "Accepted", "Superseded"),
       supersededStates = Chunk("Superseded"),
       supersedesKey = Present("supersedes"),
-      prefixesKey = Present("record_prefixes")
+      prefixesKey = Present("record_prefixes"),
+      formerIdsKey = Present("former_ids")
     )
     bundle <- Bundle.parse("adr", adr)
     label  <- BundleLabel.parse("adr")
@@ -244,6 +245,9 @@ val records: Result[OkfError, BundleRecords] =
 
 // records.map(_.records.map(_.show))      Chunk("0001", "0002", "UI-0001")
 // records.map(_.supersessionIssues)       0001 names 0002 in superseded_by, and 0002 does not have it in supersedes
+// records.map(_.find("ui-1"))             FoundRecords.ById with UI-0001
+// records.map(_.find("3"))                FoundRecords.ByFormerId with UI-0001
+// records.map(_.nextId(Absent))           0004, because UI-0001 had 0003
 ```
 
 - The id is at the start of the file name: a number, or a prefix in upper case and a number. The words after it are not a
@@ -253,7 +257,13 @@ val records: Result[OkfError, BundleRecords] =
 - `successor` reads `superseded_by`, which is a path or a complete id. `predecessors` reads the key that the register
   names, where an entry is an id or a file name without `.md`. Both say what was written, and whether it names no record,
   one record or several.
-- All answers are about one register in one bundle. `Register.in` can leave out concepts.
+- A record that gets a new id can keep the old one in the key that the register names for former ids. A former id is
+  only for a person who searches. It is no duplicate of the id of another record, and `successor` and `predecessors` do
+  not look at it.
+- `find` reads an id as a person writes it, such as `ui-1`, or a file name without `.md`. A record that has the id now
+  comes before one that had it.
+- All answers are about one register in one bundle. `Register.in` can leave out concepts. A host with its own type for a
+  record can use `Register.find` and `Register.nextId`, which take any type and its `RecordNames`.
 
 ### Differences from mission-control
 

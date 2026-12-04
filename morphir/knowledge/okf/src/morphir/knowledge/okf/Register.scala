@@ -41,6 +41,30 @@ final case class RegisteredPrefixes(
   def contains(prefix: IdPrefix): Boolean = meanings.exists((registered, _) => registered == prefix)
 
 /**
+ * What a record can be called, for a search that takes a record of any type.
+ *
+ * @param fileName
+ *   the name of its file, with or without `.md`
+ * @param formerIds
+ *   the ids that it had before, as written. A text that is not an id has no effect.
+ */
+final case class RecordNames(fileName: String, formerIds: Chunk[String] = Chunk.empty) derives CanEqual
+
+/** The records that a text names, and how. Except for [[NotFound]], there is at least one. */
+enum FoundRecords[+A] derives CanEqual:
+
+  /** They have the id now. */
+  case ById(id: RecordId, records: Chunk[A])
+
+  /** They have the file name. Only records in different directories can share one. */
+  case ByName(records: Chunk[A])
+
+  /** They had the id, and no record has it now. */
+  case ByFormerId(id: RecordId, records: Chunk[A])
+
+  case NotFound
+
+/**
  * The concepts of one type as records with an id and a state, such as decision records.
  *
  * A register is data. It says what the records are and how they refer to each other, and it reports nothing. A
@@ -67,6 +91,8 @@ final case class RegisteredPrefixes(
  *   absent.
  * @param prefixesKey
  *   the key of a root index that registers the prefixes of ids. Every prefix is accepted when it is absent.
+ * @param formerIdsKey
+ *   the key in which a record lists the ids that it had before
  */
 final case class Register private (
     name: String,
@@ -77,7 +103,8 @@ final case class Register private (
     supersededStates: Chunk[StateName],
     supersedesKey: Maybe[FieldKey],
     bundleFlag: Maybe[FieldKey],
-    prefixesKey: Maybe[FieldKey]
+    prefixesKey: Maybe[FieldKey],
+    formerIdsKey: Maybe[FieldKey]
 ) derives CanEqual:
 
   /** The state that a text means. Letter case, hyphens and spaces do not count, so `in-progress` is `InProgress`. */
@@ -97,6 +124,43 @@ final case class Register private (
    */
   def in(bundle: Placed, includes: Concept => Boolean = _ => true): BundleRecords =
     BundleRecords(this, bundle, includes)
+
+  /** The id that a person writes, in any letter case and without the zeros in front, such as `ui-2` for `UI-0002`. */
+  def readId(text: String): Maybe[RecordId] =
+    // Only ASCII letters, because others can become one, such as the Turkish `ı`.
+    RecordId.ofText(text.trim.map(char => if char >= 'a' && char <= 'z' then char.toUpper else char), idWidth)
+
+  /** The id at the start of a file name. Its prefix has upper-case letters only. */
+  def idOfFile(name: String): Maybe[RecordId] = RecordId.ofFileName(name, idWidth)
+
+  /**
+   * The records that a text names: those that have it as id now, or else as file name without `.md`, or else those that
+   * had it as id.
+   *
+   * @param records
+   *   where to search, in the order of the answer. They can be of several bundles.
+   */
+  def find[A](text: String, records: Chunk[A])(names: A => RecordNames): FoundRecords[A] =
+    val id      = readId(text)
+    val current = records.filter(record => id.exists(asked => idOfFile(names(record).fileName).contains(asked)))
+    val named   = records.filter(record => names(record).fileName.stripSuffix(".md") == text.trim)
+    val former  = records.filter(record => id.exists(formerIds(names(record)).contains))
+    id match
+      case Present(asked) if current.nonEmpty => FoundRecords.ById(asked, current)
+      case _ if named.nonEmpty                => FoundRecords.ByName(named)
+      case Present(asked) if former.nonEmpty  => FoundRecords.ByFormerId(asked, former)
+      case _                                  => FoundRecords.NotFound
+
+  /**
+   * The id after the highest one with the prefix, or without a prefix. A former id counts, so no id is given to a
+   * second record.
+   */
+  def nextId(prefix: Maybe[IdPrefix], records: Chunk[RecordNames]): RecordId =
+    val taken = records.flatMap(names => idOfFile(names.fileName).toChunk ++ formerIds(names))
+    RecordId.after(prefix, Maybe.fromOption(taken.filter(_.prefix == prefix).maxOption), idWidth)
+
+  private[okf] def formerIds(names: RecordNames): Chunk[RecordId] =
+    names.formerIds.flatMap(written => RecordId.ofText(written.trim, idWidth).toChunk)
 
   private[okf] def prefixes(bundle: Placed): RegisteredPrefixes =
     val written =
@@ -133,7 +197,8 @@ object Register:
       supersedesKey: Maybe[String] = Absent,
       bundleFlag: Maybe[String] = Absent,
       prefixesKey: Maybe[String] = Absent,
-      idWidth: Int = 4
+      idWidth: Int = 4,
+      formerIdsKey: Maybe[String] = Absent
   ): Result[OkfError, Register] =
     def invalid(problem: String): Result[OkfError, Nothing] = Result.fail(OkfError.InvalidRegister(name, problem))
 
@@ -154,6 +219,7 @@ object Register:
         supersedes <- key(supersedesKey)
         flag       <- key(bundleFlag)
         prefixes   <- key(prefixesKey)
+        formerIds  <- key(formerIdsKey)
       yield Register(
         name = name,
         conceptType = conceptType,
@@ -163,7 +229,8 @@ object Register:
         supersededStates = known.filter(state => supersededStates.exists(state.isWritten)),
         supersedesKey = supersedes,
         bundleFlag = flag,
-        prefixesKey = prefixes
+        prefixesKey = prefixes,
+        formerIdsKey = formerIds
       )
 
   private def meaning(value: YamlValue): Maybe[String] =

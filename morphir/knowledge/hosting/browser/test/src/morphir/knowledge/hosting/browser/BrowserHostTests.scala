@@ -40,4 +40,19 @@ class BrowserHostTests extends Test[Any]:
         )
       )
     }
+    "gives a record a new id in memory" in {
+      val index =
+        "---\nokf_version: \"0.3\"\nrecord_prefixes: {KB: The tool}\n---\n\n# Acme\n\n* [Use YAML](0001-use-yaml.md)\n"
+      val record = DocKey(get(BundleLabel.parse("acme")), "0001-use-yaml.md")
+      for
+        store <-
+          KnowledgeStore.memory(get(StorePath.parse("kb")), files + (get(StorePath.parse("kb/acme/index.md")) -> index))
+        editor <- Env.run(store: KnowledgeReader)(RecordEditor.live)
+        plan   <- editor.planNewId(NewIdRequest(record, NewId.Next(Present(get(IdPrefix.parse("KB"))))))
+        _      <- store.commit(plan.edits)
+        after  <- store.snapshot
+      yield assert(
+        after.texts.keys.map(_.value).toList.sorted == List("kb/acme/KB-0001-use-yaml.md", "kb/acme/index.md")
+      )
+    }
   }

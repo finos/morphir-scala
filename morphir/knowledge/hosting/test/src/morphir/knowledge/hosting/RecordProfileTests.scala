@@ -70,9 +70,10 @@ class RecordProfileTests extends Test[Any]:
       )
     "knows the keys of both registers in every case" in {
       val files = Map(
-        "kb/bundles/acme/index.md"  -> index("record_prefixes: {UI: Screens}"),
-        "kb/bundles/acme/0001-a.md" -> accepted,
-        "kb/bundles/acme/0002-b.md" -> backlog
+        "kb/bundles/acme/index.md"     -> index("record_prefixes: {UI: Screens}"),
+        "kb/bundles/acme/0001-a.md"    -> accepted,
+        "kb/bundles/acme/0002-b.md"    -> backlog,
+        "kb/bundles/acme/UI-0001-c.md" -> decision("state: Accepted", "former_ids: [\"0003\"]")
       )
       Fixtures.check(memory(files), plan(RecordProfile(Set.empty))).map(result =>
         assert(found(result, "frontmatter-unknown-key").isEmpty)

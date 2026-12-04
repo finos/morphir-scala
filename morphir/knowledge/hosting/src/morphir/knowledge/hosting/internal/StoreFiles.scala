@@ -11,6 +11,10 @@ private[hosting] object StoreFiles:
   /** OKF v0.3 §3.2 excludes such a file or directory from a bundle. */
   def isHidden(name: String): Boolean = name.startsWith(".")
 
+  /** Whether a path is below the directory, and no name on its way is hidden. */
+  def isVisible(directory: StorePath, path: StorePath): Boolean =
+    directory.encloses(path) && !below(directory, path).split('/').exists(isHidden)
+
   def segments(path: StorePath): Chunk[String] = Chunk.from(path.value.split('/')).filter(_.nonEmpty)
 
   /** The text of a path from a directory that encloses it. It is empty for the directory itself. */

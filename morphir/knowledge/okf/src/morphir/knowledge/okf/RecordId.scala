@@ -57,6 +57,11 @@ object RecordId:
       case Complete(prefix, digits) => Present(of(prefix, digits, width))
       case _                        => Absent
 
+  /** The id after the highest one, or the first one. A number can have more digits than an `Int` or a `Long`. */
+  private[okf] def after(prefix: Maybe[IdPrefix], highest: Maybe[RecordId], width: Int): RecordId =
+    RecordId(prefix, padded((highest.map(id => BigInt(id.number)).getOrElse(BigInt(0)) + 1).toString, width))
+
   private def of(prefix: String, digits: String, width: Int): RecordId =
-    val number = digits.dropWhile(_ == '0')
-    RecordId(IdPrefix.ofGroup(prefix), "0" * (width - number.length) + number)
+    RecordId(IdPrefix.ofGroup(prefix), padded(digits.dropWhile(_ == '0'), width))
+
+  private def padded(number: String, width: Int): String = "0" * (width - number.length) + number

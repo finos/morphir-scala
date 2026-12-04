@@ -30,14 +30,16 @@ a release.
   of a pack with a fixture run. A parity suite runs the 34 rule-pack tests of mission-control.
 - `morphir-knowledge-okf` reads the concepts of one type as the records of a `Register`, such as decision records: ids,
   states, duplicate ids, successors and predecessors. An id can have a prefix, such as `UI-0002`, that the root index of
-  the bundle registers.
+  the bundle registers. A record can keep the ids that it had before. A register finds the records that a person means by
+  an id such as `ui-2`, and gives the next free id.
 - `morphir-knowledge-okf` can know paths of the store that are in no bundle (`Knowledge.withOthers`), so a link to them is
   not broken. `Knowledge.pathOf` gives the place of a document in the store, `RulePlan.profiles` gives the profiles of a
   plan, and `Concept.texts` gives the text of any frontmatter key as written.
 - A new artifact, `morphir-knowledge-hosting`, has the operations on a knowledge base that a tool, a desktop or a server
-  needs. It starts with the checks. The host supplies a `KnowledgeReader` (over memory or a disk, or its own) and a
+  needs: checks, and a new id for a record. The host supplies a `KnowledgeReader` (over memory or a disk, or its own) and a
   `SourceHistory` (over git checkouts, or none) as Kyo capabilities, and a `CheckPlan`. `RecordProfile` has the rules for
-  decision records and intents. It is for the JVM, Scala.js and Scala Native.
+  decision records and intents. A `RecordEditor` plans a new id for one record, with every reference to
+  it, and a `KnowledgeStore` writes the plan when nothing changed since. It is for the JVM, Scala.js and Scala Native.
 - The advisory rules of `morphir-knowledge-okf` have a new warning, `frontmatter-duplicate-key`. A document with a key
   that is there twice gives one more finding than before.
 

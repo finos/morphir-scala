@@ -34,6 +34,22 @@ class RegisterTests extends Test[Any]:
 
   private def changed(files: (String, String)*): BundleRecords = register.in(bundle(example ++ files))
 
+  private val intentRegister: Register = get(
+    Register.of(
+      "intents",
+      "Intent",
+      Chunk("Backlog"),
+      prefixesKey = Present("record_prefixes"),
+      formerIdsKey = Present("former_ids")
+    )
+  )
+
+  private def intent(keys: String*): String = concept(("type: Intent" +: keys).mkString("\n"))
+
+  private def intents(files: (String, String)*): BundleRecords = intentRegister.in(bundle(files.toMap))
+
+  private def id(text: String): RecordId = found(intentRegister.readId(text))
+
   private def ids(records: Chunk[RegisterRecord]): List[String] = records.map(_.show).toList
 
   private def record(records: BundleRecords, name: String): RegisterRecord =
@@ -194,6 +210,93 @@ class RegisterTests extends Test[Any]:
     }
     "do not have different prefixes" in
       assert(changed("decisions/UI-0002-local-web-host.md" -> decision("state: Accepted")).duplicates.isEmpty)
+  }
+
+  "an id that a person writes" - {
+    def read(text: String): Maybe[String] = register.readId(text).map(_.show)
+
+    "can have any letter case, and no zeros in front" in {
+      assert(Chunk("UI-0002", "ui-2", " Ui-00002 ").map(read) == Chunk.fill(3)(Present("UI-0002")))
+      assert(Chunk("0002", "2").map(read) == Chunk.fill(2)(Present("0002")))
+    }
+    "is nothing more than the id" in {
+      val others = Chunk("UI-0002-local-web-host", "0002-use-yaml", "u-2", "UI", "", "-2", "u\u0131-2")
+      assert(others.map(read) == others.map(_ => Absent))
+    }
+    "is read from a file name only as the file name is written" in {
+      assert(register.idOfFile("UI-2-local-web-host").map(_.show) == Present("UI-0002"))
+      assert(register.idOfFile("ui-0002-local-web-host.md") == Absent)
+    }
+  }
+
+  "the former ids of a record" - {
+    "are those of the key that the register names, in the order as written" in {
+      val records = intents("UI-0001-host.md" -> intent("former_ids: [0036, \"KB-2\", next, ui-3]"))
+      assert(records.formerIds(record(records, "UI-0001-host")).map(_.show).toList == List("0036", "KB-0002"))
+    }
+    "are none when the register names no key" in {
+      val records = changed("decisions/0003-x.md" -> decision("former_ids: [\"0004\"]"))
+      assert(records.formerIds(record(records, "0003-x")).isEmpty)
+      assert(records.find("0004") == FoundRecords.NotFound)
+    }
+    "are no duplicates, and no target of another record" in {
+      val records = intents(
+        "0001-a.md"       -> intent("superseded_by: 0036"),
+        "0002-b.md"       -> intent("superseded_by: 0035"),
+        "0036-other.md"   -> intent(),
+        "UI-0001-host.md" -> intent("former_ids: [\"0036\", \"0035\"]")
+      )
+      assert(records.duplicates.isEmpty)
+      assert(named(successor(records, "0001-a")) == List("0036-other"))
+      assert(successor(records, "0002-b").target == ReferenceTarget.Unresolved)
+    }
+  }
+
+  "the records that a person means" - {
+    val host  = "UI-0001-host.md" -> intent("former_ids: [\"0036\"]")
+    val other = "0036-other.md"   -> intent()
+
+    def find(text: String, files: (String, String)*): (String, List[String]) =
+      intents(files*).find(text) match
+        case FoundRecords.ById(_, records)       => ("id", records.map(_.name).toList)
+        case FoundRecords.ByName(records)        => ("name", records.map(_.name).toList)
+        case FoundRecords.ByFormerId(_, records) => ("former id", records.map(_.name).toList)
+        case FoundRecords.NotFound               => ("nothing", Nil)
+
+    "have the id now" in {
+      assert(find("ui-1", host, other) == ("id", List("UI-0001-host")))
+      assert(find("36", host, other) == ("id", List("0036-other")))
+    }
+    "had the id when no record has it now" in
+      assert(find("0036", host) == ("former id", List("UI-0001-host")))
+    "can have the file name" in {
+      assert(find("0036-other", host, other) == ("name", List("0036-other")))
+      assert(find("0036-o", host, other) == ("nothing", Nil))
+    }
+    "can be several" in
+      assert(find("0036", other, "0036-more.md" -> intent()) == ("id", List("0036-more", "0036-other")))
+    "can be of a type that the host has" in {
+      val records = Chunk(("UI-0001-host", Chunk("0036")), ("0002-x", Chunk.empty[String]))
+      val found   = intentRegister.find("0036", records)((name, former) => RecordNames(name, former))
+      assert(found == FoundRecords.ByFormerId(id("0036"), records.take(1)))
+    }
+  }
+
+  "the next free id" - {
+    def next(prefix: Maybe[String], files: (String, String)*): String =
+      intents(files*).nextId(prefix.map(text => get(IdPrefix.parse(text)))).show
+
+    "is the first one when there is none" in {
+      assert(next(Present("UI"), "KB-0004-x.md" -> intent(), "0009-x.md" -> intent()) == "UI-0001")
+      assert(next(Absent, "KB-0004-x.md" -> intent()) == "0001")
+    }
+    "is after the highest number of the prefix" in
+      assert(next(Present("UI"), "UI-2-x.md" -> intent(), "UI-0010-x.md" -> intent(), "0099-x.md" -> intent()) ==
+        "UI-0011")
+    "is after an id that a record had" in
+      assert(next(Absent, "0001-x.md" -> intent(), "UI-0001-x.md" -> intent("former_ids: [\"0002\"]")) == "0003")
+    "can have a number of any length" in
+      assert(next(Absent, "99999999999-x.md" -> intent()) == "100000000000")
   }
 
   "a successor" - {
