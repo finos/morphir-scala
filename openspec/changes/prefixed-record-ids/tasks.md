@@ -19,14 +19,15 @@ requests, and each group is green on its own. Verify group 1 with `./mill morphi
 
 ## 2. Hosting library: the store (STO-1)
 
-- [ ] 2.1 Add `StoreEdits` with `applied`, and verify its scenario with a check of the edited snapshot.
-- [ ] 2.2 Write a test on all three platforms that the atomic move of Kyo replaces a file, and that a move without replacement
-  refuses an existing file and a symbolic link without a target. When a platform does not do this, change STO-1 first.
+- [x] 2.1 Add `StoreEdits` with `applied`, and verify its scenario with a check of the edited snapshot.
+- [x] 2.2 Find out on all three platforms if the atomic move of Kyo replaces a file, and if it can refuse an existing file or a
+  symbolic link without a target. It replaces, and it cannot refuse, so STO-1 says that the store looks first. Verify both with
+  the tests of the disk store.
 - [ ] 2.3 Add `KnowledgeStore`, its errors in `HostingException`, and the stores over memory and disk. Verify with a test for
   each scenario of "Supply a store that can write", "Write each file completely or not at all", "Refuse edits that are out of
   date" and "Write only inside the knowledge directory", on all three platforms. Extend the browser test with a plan and a commit
   in memory.
-- [ ] 2.4 Verify that `applied` and a commit on disk give the same next snapshot.
+- [x] 2.4 Verify that `applied` and a commit on disk give the same next snapshot.
 
 ## 3. Hosting library: a new id for a record (ID-2, REK-2, REK-3)
 

@@ -267,6 +267,10 @@ commit needs the store, so a host can show a plan without the right to write.</p
 files that change is not enough: another process can add a link to the old file, or a record with the new id. Then the commit
 writes the new file, the changed files, and the deletion last. Each text goes to a temporary file with a <code>.</code> name in
 the same directory, and is then moved over the target in one step. A file is thus never half written.</p>
+<p>The move of Kyo replaces a file in one step on the JVM, on Node and on Scala Native. It cannot refuse an existing target
+in the same step: on the JVM the atomic move always replaces, and the other two do not see a symbolic link without a target. So
+the store looks at the path of each new file, without following a link, before the first write. It also compares the bytes of
+each file that it changes with the text of the base, because a file that is not valid UTF-8 would lose characters.</p>
 <p>A disk has no transaction for several files. When a step fails, the error lists the files that are already changed.
 <code>kb record rekey --write</code> needs a <code>kb/bundles</code> without uncommitted changes, so <code>git</code> has the
 old text of every file, and the error gives the command that restores them. It refuses a knowledge base that is not in a git

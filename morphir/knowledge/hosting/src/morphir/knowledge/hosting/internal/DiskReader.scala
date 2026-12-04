@@ -7,14 +7,17 @@ import morphir.knowledge.okf.{OtherPaths, StorePath}
 private[hosting] final class DiskReader(store: Path, directory: StorePath) extends KnowledgeReader:
 
   def snapshot: StoreSnapshot < (Abort[HostingException] & Async) =
+    roots.map(real => files(real.directory, directory).map(found => DiskSnapshot(real.store, directory, found)))
+
+  /** The real paths of the store and of the knowledge directory, which is inside it. */
+  def roots: (store: Path, directory: Path) < (Abort[HostingException] & Async) =
     Disk.reading(directory) {
       for
         root <- Disk.realDirectory(store)
         base <- Disk.realDirectory(Disk.at(store, directory))
       yield (root, base)
     }.map {
-      case (Present(root), Present(base)) if Disk.encloses(root, base) =>
-        files(base, directory).map(found => DiskSnapshot(root, directory, found))
+      case (Present(root), Present(base)) if Disk.encloses(root, base) => (store = root, directory = base)
       case (Present(_), Present(_)) => Abort.fail(HostingException.DirectoryOutsideStore(directory))
       case _                        => Abort.fail(HostingException.DirectoryNotFound(directory))
     }

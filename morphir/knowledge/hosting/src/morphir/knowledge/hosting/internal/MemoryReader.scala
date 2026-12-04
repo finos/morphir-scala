@@ -12,8 +12,7 @@ private[hosting] final class MemoryReader(at: StorePath, files: Map[StorePath, S
   private val allDirectories: Set[StorePath] =
     others.directories ++ (allFiles ++ others.directories).flatMap(path => StoreFiles.parents(path)) + StorePath.root
 
-  private def isVisible(path: StorePath): Boolean =
-    at.encloses(path) && !StoreFiles.below(at, path).split('/').exists(StoreFiles.isHidden)
+  private def isVisible(path: StorePath): Boolean = StoreFiles.isVisible(at, path)
 
   private object view extends StoreSnapshot:
 
