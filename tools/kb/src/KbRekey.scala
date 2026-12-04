@@ -25,7 +25,7 @@ object KbRekey:
 
   def records(kb: Kb): Chunk[Found] =
     val decisions = KbDecision.decisions(kb).map(d => Found("decision", RecordProfile.decisions, d.bundle, d.doc))
-    val intents   = KbIntent.findBundle(kb).toSeq.flatMap(b =>
+    val intents   = KbIntent.intentBundles(kb).flatMap(b =>
       KbIntent.intents(b).map(i => Found("intent", RecordProfile.intents, b.label, i.doc))
     )
     Chunk.from(decisions ++ intents)

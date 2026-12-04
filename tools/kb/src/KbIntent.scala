@@ -132,8 +132,11 @@ object KbIntent:
    * The intent bundle is the one whose index frontmatter carries `intent: true`. Nothing is hardcoded, so the skill
    * works in any repository whatever the bundle is called.
    */
-  def findBundle(kb: Kb): Option[Bundle] =
-    kb.bundles.find(_.index.fm.values.get("intent").exists {
+  def findBundle(kb: Kb): Option[Bundle] = intentBundles(kb).headOption
+
+  /** Every bundle with the marker. The intent commands use the first one, and the checks are about all. */
+  def intentBundles(kb: Kb): Seq[Bundle] =
+    kb.bundles.filter(_.index.fm.values.get("intent").exists {
       case b: java.lang.Boolean => b.booleanValue
       case s: String            => s.equalsIgnoreCase("true")
       case _                    => false

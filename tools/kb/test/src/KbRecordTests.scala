@@ -323,6 +323,14 @@ class KbRekeySpec extends Test[Any]:
     }
   }
 
+  "finds the intents of every bundle that has them" in {
+    val files = Seq("kb/bundles/work/index.md" -> intentIndex, "kb/bundles/work/0009-more.md" -> intent("More"))
+    for
+      kbRoot <- store(renamed ++ files.map((path, text) => (path, text.replaceAll("(?m)^\\* .*\\R", ""))))
+      ended  <- process(kbRoot, "record", "rekey", "0009", "--prefix", "KB")
+    yield assert(ended.exit == 0 && ended.out.contains("kb/bundles/work/0009-more.md"), ended.toString)
+  }
+
   "with --write" - {
     "the files are as in the preview, and the checks report nothing more" in {
       for
