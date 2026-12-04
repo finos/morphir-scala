@@ -83,7 +83,7 @@ requests, and each group is green on its own. Verify group 1 with `./mill morphi
   commit of its own. Read the listed lines outside `kb/bundles`, and correct those that are links. Put the output of the command
   in the pull request. Verify that `kb intent check` reports no `intent-duplicate-id`, and no finding that it did not report
   before.
-- [ ] 7.4 Run `mise run kb:sync`, `mise run openspec:verify` and the lint, and verify that all pass. The jobs of the pull
+- [x] 7.4 Run `mise run kb:sync`, `mise run openspec:verify` and the lint, and verify that all pass. The jobs of the pull
   request run the rest.
 
 ## Workflow follow-up
