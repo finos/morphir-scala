@@ -473,8 +473,9 @@ object KbCli:
   )(build: Intent => KbIntentEdit.Transition): Unit < (Async & Abort[Throwable]) =
     withIntent(kbOpt) { (kb, b) =>
       KbRecords.toChange(id, KbIntent.find(b, id), KbIntent.wording(b, id)) match
-        case Left(error) => fail(error)
-        case Right(i)    =>
+        case Result.Failure(error) => fail(error)
+        case Result.Panic(error)   => Abort.panic(error)
+        case Result.Success(i)     =>
           val t = build(i)
           KbIntentEdit.transition(kb, b, i, t, today(dateOpt)).map {
             case Left(err)   => fail(err)
@@ -492,10 +493,11 @@ object KbCli:
     }
 
   /** Shows a record, and says on the standard error stream when the text was a former id. */
-  def show[R](found: Either[String, (R, Option[String])])(render: R => String): Unit < (Sync & Abort[Throwable]) =
+  def show[R](found: Result[String, (R, Maybe[String])])(render: R => String): Unit < (Sync & Abort[Throwable]) =
     found match
-      case Left(error)           => fail(error)
-      case Right((record, note)) =>
+      case Result.Failure(error)          => fail(error)
+      case Result.Panic(error)            => Abort.panic(error)
+      case Result.Success((record, note)) =>
         Sync.defer(note.foreach(text => java.lang.System.err.println(s"note: $text")))
           .andThen(Console.print(render(record)))
 
@@ -554,10 +556,13 @@ object KbApp extends CommandsEntryPoint:
               now  <- KbCli.now(None, None)
               root <- KbCli.resolveKb(o.common.kb)
               kb   <- KbStore.load(root)
-              asked = KbRekey.find(kb, text).flatMap(record => KbRekey.newId(record, o.prefix, o.id).map((record, _)))
+              asked = KbRekey.find(kb, text).flatMap(record =>
+                KbRekey.newId(record, Maybe.fromOption(o.prefix), Maybe.fromOption(o.id)).map((record, _))
+              )
               _ <- asked match
-                case Left(error)         => KbCli.fail(error)
-                case Right((record, id)) =>
+                case Result.Failure(error)        => KbCli.fail(error)
+                case Result.Panic(error)          => Abort.panic(error)
+                case Result.Success((record, id)) =>
                   Abort.run[Throwable](KbRekey.run(kb, record, id, o.write, now)).map {
                     case Result.Success(outcome) =>
                       Console.print(if o.common.json then KbRekey.renderJson(outcome) else KbRekey.renderText(outcome))
@@ -840,12 +845,13 @@ object KbApp extends CommandsEntryPoint:
           case None    => KbCli.fail(s"unknown kind `${o.kind}` — one of ${IntentKind.names}")
           case Some(k) =>
             val today                                                                = KbCli.today(o.date)
-            val prefix: Either[String, Maybe[IdPrefix]] < (Async & Abort[Throwable]) = o.prefix match
+            val prefix: Result[String, Maybe[IdPrefix]] < (Async & Abort[Throwable]) = o.prefix match
               case Some(text) => KbIntentEdit.registeredPrefix(kb, b, text).map(_.map(Present(_)))
-              case None       => Right(Absent)
+              case None       => Result.succeed(Absent)
             prefix.map {
-              case Left(error) => Left(error)
-              case Right(area) =>
+              case Result.Failure(error) => Left(error)
+              case Result.Panic(error)   => Abort.panic(error)
+              case Result.Success(area)  =>
                 KbIntentEdit.create(b, o.title, o.description, k, o.breaking, o.issue, o.tag, today, area)
             }.map {
               case Left(err)   => KbCli.fail(err)

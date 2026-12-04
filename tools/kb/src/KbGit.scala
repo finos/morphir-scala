@@ -43,14 +43,14 @@ final case class KbGit(root: Path, prefix: String):
 
 object KbGit:
 
-  /** The repository that a directory is in, or None when there is none, or no git. */
-  def of(directory: Path): Option[KbGit] < (Async & Abort[Throwable]) =
+  /** The repository that a directory is in, or Absent when there is none, or no git. */
+  def of(directory: Path): Maybe[KbGit] < (Async & Abort[Throwable]) =
     Abort.run[Throwable](run(directory, "rev-parse", "--show-toplevel", "--show-prefix")).map {
       case Result.Success(text) =>
         text.linesIterator.toList match
-          case root :: prefix => Some(KbGit(Path(root), prefix.mkString))
-          case Nil            => None
-      case _ => None
+          case root :: prefix => Present(KbGit(Path(root), prefix.mkString))
+          case Nil            => Absent
+      case _ => Absent
     }
 
   private def run(directory: Path, arguments: String*): String < (Async & Abort[Throwable]) =

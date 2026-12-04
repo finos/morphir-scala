@@ -31,7 +31,7 @@ object KbRekey:
     Chunk.from(decisions ++ intents)
 
   /** The record that an id, a file name or `bundle-label:/path.md` names. */
-  def find(kb: Kb, text: String): Either[String, Found] =
+  def find(kb: Kb, text: String): Result[String, Found] =
     val all     = records(kb)
     val wording = KbRecords.Wording[Found](
       none = s"no decision record or intent `$text`",
@@ -40,7 +40,7 @@ object KbRekey:
       line = _.address
     )
     DocRef.parse(text) match
-      case Some(ref) => Maybe.fromOption(all.find(_.address == ref.render)).toRight(wording.none)
+      case Some(ref) => Maybe.fromOption(all.find(_.address == ref.render)).toResult(Result.fail(wording.none))
       case None      =>
         // Both registers read an id in the same way, so one search can be over the records of both.
         KbRecords.toChange(
@@ -50,13 +50,17 @@ object KbRekey:
         )
 
   /** The id that the options ask for. */
-  def newId(record: Found, prefix: Option[String], id: Option[String]): Either[String, NewId] =
-    (prefix, id) match
-      case (Some(area), None) => KbRecords.prefix(area).map(prefix => NewId.Next(Present(prefix)))
-      case (None, Some(text)) =>
-        record.register.readId(text).map(NewId.Exactly(_)).toRight(s"`$text` is not a record id, such as `UI-0007`")
-      case (Some(_), Some(_)) => Left("give --prefix or --id. Only one of the two is possible")
-      case (None, None) => Left("give --prefix for the next free id, e.g. `--prefix UI`, or --id for an exact one")
+  def newId(record: Found, prefix: Maybe[String], id: Maybe[String]): Result[String, NewId] =
+    def next(area: String): Result[String, NewId] =
+      KbRecords.prefix(area).map(prefix => NewId.Next(Present(prefix)))
+    def exactly(text: String): Result[String, NewId] =
+      record.register.readId(text).map(NewId.Exactly(_))
+        .toResult(Result.fail(s"`$text` is not a record id, such as `UI-0007`"))
+    if prefix.isDefined && id.isDefined then Result.fail("give --prefix or --id. Only one of the two is possible")
+    else
+      prefix.map(next).orElse(id.map(exactly)).getOrElse(
+        Result.fail("give --prefix for the next free id, e.g. `--prefix UI`, or --id for an exact one")
+      )
 
   /** @param outside the lines of the other tracked files, or Absent when there is no git repository to search */
   final case class Outcome(record: Found, plan: NewIdPlan, outside: Maybe[Chunk[Mention]], written: Boolean):
@@ -83,8 +87,8 @@ object KbRekey:
       )
       git     <- KbGit.of(store)
       outside <- git match
-        case Some(repository) => mentionsOutside(repository, directory, plan).map(Present(_))
-        case None             => Absent: Maybe[Chunk[Mention]] < (Async & Abort[Throwable])
+        case Present(repository) => mentionsOutside(repository, directory, plan).map(Present(_))
+        case Absent              => Absent: Maybe[Chunk[Mention]] < (Async & Abort[Throwable])
       // Last, so that a command that wrote the files does not fail afterwards.
       _ <- if write then commit(git, directory, knowledge, editor, plan) else (): Unit < (Async & Abort[Throwable])
     yield Outcome(record, plan, outside, write)
@@ -92,17 +96,17 @@ object KbRekey:
   // ---------------------------------------------------------------- writing
 
   private def commit(
-      repository: Option[KbGit],
+      repository: Maybe[KbGit],
       directory: StorePath,
       knowledge: KnowledgeStore,
       editor: RecordEditor,
       plan: NewIdPlan
   ): Unit < (Async & Abort[Throwable]) =
     repository match
-      case None => Abort.fail(Refused(
+      case Absent => Abort.fail(Refused(
           s"`${directory.value}` is not in a git repository, so nothing could restore its files. Nothing is written"
         ))
-      case Some(git) =>
+      case Present(git) =>
         val base         = plan.edits.base.texts
         val (old, added) = Chunk.from(plan.edits.writes.keySet ++ plan.edits.deletes).sorted.partition(base.contains)
         val changed      = old.map(path => git.prefix + path.value)

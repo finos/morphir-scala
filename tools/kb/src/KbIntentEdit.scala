@@ -57,17 +57,18 @@ object KbIntentEdit:
   // ---------------------------------------------------------------- creating
 
   /** The prefix that an author asks for, when the root index of the bundle registers it. */
-  def registeredPrefix(kb: Kb, b: Bundle, text: String): Either[String, IdPrefix] < (Async & Abort[Throwable]) =
+  def registeredPrefix(kb: Kb, b: Bundle, text: String): Result[String, IdPrefix] < (Async & Abort[Throwable]) =
     KbRecords.prefix(text) match
-      case Left(error)   => Left(error): Either[String, IdPrefix] < (Async & Abort[Throwable])
-      case Right(prefix) =>
+      case Result.Failure(error)  => Result.fail(error)
+      case Result.Panic(error)    => Abort.panic(error)
+      case Result.Success(prefix) =>
         for
           index      <- KbRecords.key(b.label, b.index.name)
           registered <- KbCheck.registeredPrefixes(kb, index.bundle)
         yield
-          if registered.contains(prefix) then Right(prefix)
+          if registered.contains(prefix) then Result.succeed(prefix)
           else
-            Left(
+            Result.fail(
               RecordEditException.PrefixNotRegistered(
                 prefix,
                 index,
@@ -152,28 +153,28 @@ object KbIntentEdit:
 
     // `--by` takes an id because an author types ids, but what is written is a path to one file. An id that two
     // records share therefore has to be settled here rather than by sort order.
-    val successor: Either[String, Option[Intent]] =
-      if t.to != IntentState.Superseded then Right(None)
+    val successor: Result[String, Maybe[Intent]] =
+      if t.to != IntentState.Superseded then Result.succeed(Absent)
       else
         t.supersededBy match
-          case Some(text) => KbRecords.toChange(text, KbIntent.find(b, text), KbIntent.wording(b, text)).map(Some(_))
+          case Some(text) => KbRecords.toChange(text, KbIntent.find(b, text), KbIntent.wording(b, text)).map(Present(_))
           case None       =>
             KbIntent.successors(b, i) match
-              case Seq(one) => Right(Some(one))
-              case Seq()    => Left(s"no intent `${i.supersededBy.getOrElse("")}` in ${b.label}")
+              case Seq(one) => Result.succeed(Present(one))
+              case Seq()    => Result.fail(s"no intent `${i.supersededBy.getOrElse("")}` in ${b.label}")
               case many     =>
-                Left(
+                Result.fail(
                   s"`superseded_by` names ${many.size} intents. Give --by with a file name: ${many.map(_.slug).mkString(", ")}"
                 )
 
     // Superseding is the only transition that writes OKF's lifecycle keys, so leaving Superseded takes them away again.
     // Otherwise a revived intent would still tell every OKF consumer that it is not current.
-    val lifecycle: Seq[(String, Option[String])] = successor.toOption.flatten match
-      case Some(s) => Seq("status" -> Some("deprecated"), "superseded_by" -> Some(s.doc.bundlePath))
-      case None if i.state.contains(IntentState.Superseded) => Seq("status" -> None, "superseded_by" -> None)
-      case None                                             => Nil
+    val lifecycle: Seq[(String, Option[String])] = successor.toMaybe.flatten match
+      case Present(s) => Seq("status" -> Some("deprecated"), "superseded_by" -> Some(s.doc.bundlePath))
+      case Absent if i.state.contains(IntentState.Superseded) => Seq("status" -> None, "superseded_by" -> None)
+      case Absent                                             => Nil
 
-    (missing orElse badRef orElse successor.left.toOption) match
+    (missing orElse badRef orElse successor.failure.toOption) match
       case Some(err) => (Left(err): Either[String, Path] < (Sync & Abort[Throwable]))
       case None      =>
         val updates = Seq(

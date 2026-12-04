@@ -79,7 +79,7 @@ object KbFixtures:
   /** The only intent that a text names. */
   def intentNamed(b: Bundle, text: String): Intent =
     KbRecords.toChange(text, KbIntent.find(b, text), KbIntent.wording(b, text))
-      .fold(error => throw IllegalStateException(error), identity)
+      .mapFailure(IllegalStateException(_)).getOrThrow
 
   /** A minimal knowledge base: one ordinary bundle, optionally an intent bundle alongside it. */
   def fixture(withIntent: Boolean): Path < (Sync & Abort[Throwable]) =
@@ -1617,7 +1617,7 @@ class KbSyncSpec extends Test[Any]:
 
 class KbDecisionSpec extends Test[Any]:
 
-  private def shown(kb: Kb, text: String, bundle: Option[String] = None): Either[String, Decision] =
+  private def shown(kb: Kb, text: String, bundle: Option[String] = None): Result[String, Decision] =
     KbRecords.toShow(text, KbDecision.find(kb, text, bundle), KbDecision.wording(text)).map((decision, _) => decision)
 
   /**
@@ -1663,7 +1663,7 @@ class KbDecisionSpec extends Test[Any]:
         assert(ds.head.id == "0001", s"id was ${ds.head.id}")
         assert(ds.head.state.contains(DecisionState.Accepted))
         assert(ds.head.decided.map(_.toString).contains("2026-07-28"))
-        assert(shown(kb, "1").map(_.id) == Right("0001"), "a bare `1` should find 0001")
+        assert(shown(kb, "1").map(_.id) == Result.succeed("0001"), "a bare `1` should find 0001")
     }
 
     // Ids are unique per bundle, not globally — `duplicates` only complains within one. Returning the first in sort
@@ -1680,10 +1680,10 @@ class KbDecisionSpec extends Test[Any]:
         findings <- registerFindings(kb)
       yield
         assert(
-          shown(kb, "0001").left.exists(error => error.contains("0001-here") && error.contains("0001-there")),
+          shown(kb, "0001").failure.exists(error => error.contains("0001-here") && error.contains("0001-there")),
           "both bundles number a record 0001"
         )
-        assert(shown(kb, "0001", Some("other")).map(_.slug) == Right("0001-there"), "--bundle disambiguates")
+        assert(shown(kb, "0001", Some("other")).map(_.slug) == Result.succeed("0001-there"), "--bundle disambiguates")
         assert(findings.forall(_.check != "decision-duplicate-id"), "same id in two bundles is legal")
     }
 
@@ -1764,7 +1764,7 @@ class KbDecisionSpec extends Test[Any]:
         findings <- registerFindings(kb)
       yield
         val newer = shown(kb, "0002").map(_.supersedes)
-        assert(newer == Right(List("0001")), s"got $newer")
+        assert(newer == Result.succeed(List("0001")), s"got $newer")
         assert(findings.isEmpty, s"expected none, got ${findings.map(_.check)}")
     }
 

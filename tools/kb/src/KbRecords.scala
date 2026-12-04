@@ -26,9 +26,9 @@ object KbRecords:
     register.readId(written).orElse(register.idOfFile(written.trim))
 
   /** The prefix that a person writes, in any letter case. Both registers have the same form of an id. */
-  def prefix(written: String): Either[String, IdPrefix] =
+  def prefix(written: String): Result[String, IdPrefix] =
     RecordProfile.intents.readId(s"${written.trim}-1").flatMap(_.prefix)
-      .toRight(s"`$written` is not a prefix. A prefix is a letter and then letters or digits, as in `UI`")
+      .toResult(Result.fail(s"`$written` is not a prefix. A prefix is a letter and then letters or digits, as in `UI`"))
 
   /** How wide a list makes the ids: 6 characters, or more for a longer one. */
   def idColumn(ids: Seq[String]): Int = ids.map(_.length).foldLeft(6)(_ max _)
@@ -44,37 +44,37 @@ object KbRecords:
   final case class Wording[R](none: String, several: String, id: R => String, line: R => String)
 
   /** The record for a command that shows it. A former id is followed, and the note says so. */
-  def toShow[R](text: String, found: FoundRecords[R], wording: Wording[R]): Either[String, (R, Option[String])] =
+  def toShow[R](text: String, found: FoundRecords[R], wording: Wording[R]): Result[String, (R, Maybe[String])] =
     found match
       case FoundRecords.ByFormerId(old, records) =>
         one(old.show, "was the id of", records, wording).map(record =>
-          (record, Some(s"`${old.show}` is now `${wording.id(record)}`"))
+          (record, Present(s"`${old.show}` is now `${wording.id(record)}`"))
         )
-      case other => current(text, other, wording).map(record => (record, None))
+      case other => current(text, other, wording).map(record => (record, Absent))
 
   /**
    * The record for a command that changes something. A former id is an error, because the author can mean another
    * record.
    */
-  def toChange[R](text: String, found: FoundRecords[R], wording: Wording[R]): Either[String, R] =
+  def toChange[R](text: String, found: FoundRecords[R], wording: Wording[R]): Result[String, R] =
     found match
       case FoundRecords.ByFormerId(old, records) =>
-        Left(
+        Result.fail(
           s"`${old.show}` is now ${records.map(record => s"`${wording.id(record)}`").mkString(" or ")}. " +
             "Give the id that the record has now"
         )
       case other => current(text, other, wording)
 
-  private def current[R](text: String, found: FoundRecords[R], wording: Wording[R]): Either[String, R] =
+  private def current[R](text: String, found: FoundRecords[R], wording: Wording[R]): Result[String, R] =
     found match
       case FoundRecords.ById(_, records) => one(text, "names", records, wording)
       case FoundRecords.ByName(records)  => one(text, "names", records, wording)
-      case _                             => Left(wording.none)
+      case _                             => Result.fail(wording.none)
 
-  private def one[R](text: String, verb: String, records: Chunk[R], wording: Wording[R]): Either[String, R] =
-    if records.length == 1 then Right(records(0))
+  private def one[R](text: String, verb: String, records: Chunk[R], wording: Wording[R]): Result[String, R] =
+    if records.length == 1 then Result.succeed(records(0))
     else
-      Left(
+      Result.fail(
         s"`$text` $verb ${records.length} ${wording.several}:" +
           records.map(record => s"\n  ${wording.line(record)}").mkString
       )

@@ -127,7 +127,7 @@ object KbRecordFixtures:
 
 import KbRecordFixtures.*
 
-class KbRecordIdSpec extends Test[Any]:
+class KbRecordIdTests extends Test[Any]:
 
   "every form of an id" - {
     "has a prefix, in any letter case and without the zeros" in {
@@ -264,7 +264,7 @@ class KbRecordIdSpec extends Test[Any]:
     }
   }
 
-class KbRekeySpec extends Test[Any]:
+class KbRekeyTests extends Test[Any]:
 
   private val newFile = "kb/bundles/intent/UI-0001-local-host.md"
   private val oldFile = "kb/bundles/intent/0036-local-host.md"
