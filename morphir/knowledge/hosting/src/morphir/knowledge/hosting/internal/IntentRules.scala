@@ -179,26 +179,3 @@ private[hosting] object IntentRules:
   private def kindOf(record: RegisterRecord): Maybe[String] =
     record.document.textOf("kind").map(_.trim.toLowerCase(Locale.ROOT))
       .filter(kind => VisibleKinds.contains(kind) || InternalKinds.contains(kind))
-
-  /** A document in another bundle, as `bundle-label:/path.md`. The label can be only the last part of a grouped one. */
-  private final case class DocumentReference(bundle: String, path: String):
-
-    /** Why the reference names no concept. */
-    def problemIn(knowledge: Knowledge): Maybe[String] =
-      val complete = knowledge.bundles.filter(_.label.value == bundle).headMaybe
-      val found    = complete.orElse(knowledge.bundles.filter(_.label.value.split('/').last == bundle).headMaybe)
-      found match
-        case Absent =>
-          Present(s"there is no bundle `$bundle`; there is ${knowledge.bundles.map(_.label.value).mkString(", ")}")
-        case Present(placed) =>
-          if placed.bundle.document(path).exists(_.kind == DocKind.Concept) then Absent
-          else Present(s"`$bundle:$path` names no concept in ${placed.label.value}")
-
-  private object DocumentReference:
-
-    private val Form = "([^:\\s]+):(/\\S*)".r
-
-    def read(text: String): Maybe[DocumentReference] =
-      text.trim match
-        case Form(bundle, path) => Present(DocumentReference(bundle, path))
-        case _                  => Absent

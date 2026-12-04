@@ -50,6 +50,7 @@ private[hosting] object RecordRules:
     KeyDefinition("reason", description = "Why a record was withdrawn or cancelled"),
     KeyDefinition("decided", description = "The day of a decision"),
     KeyDefinition("supersedes", description = "The ids of the decisions that this one replaces"),
+    KeyDefinition("former_ids", description = "The ids that a record had before it got its id"),
     KeyDefinition("kind", description = "What sort of work an intent is"),
     KeyDefinition("breaking", description = "Whether an intent breaks compatibility"),
     KeyDefinition("created", description = "The day on which an intent was written"),

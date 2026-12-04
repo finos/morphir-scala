@@ -1,7 +1,7 @@
 package morphir.knowledge.hosting
 
 import kyo.*
-import morphir.knowledge.hosting.internal.{KnowledgeLoader, SourceChecks}
+import morphir.knowledge.hosting.internal.CheckRun
 import morphir.knowledge.okf.*
 
 /**
@@ -71,17 +71,7 @@ object KnowledgeChecks:
 
     def check(plan: CheckPlan): CheckResult < (Abort[HostingException] & Async) =
       for
-        now       <- plan.asOf.map(instant => instant: Instant < Sync).getOrElse(Clock.now)
-        snapshot  <- reader.snapshot
-        knowledge <- KnowledgeLoader.load(snapshot, plan.rules.profiles, plan.mirrors)
-        sources   <- SourceChecks.findings(knowledge, history)
-      yield
-        val found = Okf.validateAt(now, knowledge, plan.rules).findings ++ sources
-        CheckResult(knowledge, Report(found.filter(applies(knowledge, plan.mirrors))))
-
-    private def applies(knowledge: Knowledge, mirrors: MirrorPolicy)(finding: Finding): Boolean =
-      val path = finding.subject match
-        case FindingSubject.Document(key)                                                      => knowledge.pathOf(key)
-        case FindingSubject.Stray(path)                                                        => Present(path)
-        case FindingSubject.Configuration | FindingSubject.Pack(_) | FindingSubject.Profile(_) => Absent
-      mirrors.rules.contains(finding.rule) || !path.exists(mirrors.covers)
+        now      <- plan.asOf.map(instant => instant: Instant < Sync).getOrElse(Clock.now)
+        snapshot <- reader.snapshot
+        result   <- CheckRun.of(snapshot, plan, history, now)
+      yield result

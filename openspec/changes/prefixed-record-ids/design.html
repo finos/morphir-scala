@@ -256,11 +256,14 @@ object KnowledgeStore:
   def disk(store: Path, directory: StorePath): KnowledgeStore
 
 /** `checks` are the plans whose findings must not increase. */
-final case class NewIdRequest(record: DocKey, id: NewId, checks: Chunk[CheckPlan])
+final case class NewIdRequest(record: DocKey, id: NewId, mirrors: MirrorPolicy, checks: Chunk[CheckPlan])
 enum NewId { case Next(prefix: Maybe[IdPrefix]), Exactly(id: RecordId) }
 
 trait RecordEditor:
-  def planNewId(request: NewIdRequest): NewIdPlan &lt; (Abort[HostingException | RecordEditException] &amp; Async)</code></pre>
+  def planNewId(request: NewIdRequest): NewIdPlan &lt; (Abort[HostingException | RecordEditException] &amp; Async)
+
+  /** Compares again after the commit. */
+  def verify(plan: NewIdPlan): Unit &lt; (Abort[HostingException | RecordEditException] &amp; Async)</code></pre>
 <p>The check still asks for a <code>KnowledgeReader</code>, so it cannot write. The planner asks for a reader too. Only the
 commit needs the store, so a host can show a plan without the right to write.</p>
 <p>A commit takes a new snapshot first, and compares <em>all</em> its texts and file names with the base. To compare only the

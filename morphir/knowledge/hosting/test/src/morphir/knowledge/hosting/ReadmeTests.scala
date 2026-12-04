@@ -39,9 +39,44 @@ class ReadmeTests extends Test[Any]:
   val checked: CheckResult < (Env[KnowledgeReader] & Env[SourceHistory] & Abort[HostingException] & Async) =
     KnowledgeChecks.live.map(_.check(plan))
 
+  val records = Map(
+    "kb/acme/index.md" ->
+      "---\nokf_version: \"0.3\"\nrecord_prefixes: {KB: The tool}\n---\n\n# Acme\n\n* [0001](0001-use-yaml.md)\n",
+    "kb/acme/0001-use-yaml.md" -> "---\ntype: Decision Record\nstate: Accepted\n---\n\n# 0001: Use YAML\n"
+  )
+
+  def giveNewId(
+      store: KnowledgeStore,
+      request: NewIdRequest
+  ): NewIdPlan < (Abort[HostingException | RecordEditException] & Async) =
+    for
+      editor <- Env.run(store: KnowledgeReader)(RecordEditor.live)
+      plan   <- editor.planNewId(request)
+      _      <- store.commit(plan.edits)
+      _      <- editor.verify(plan)
+    yield plan
+
   "the README" - {
     "shows the finding of its example" in
       Env.run(Fixtures.get(reader))(Env.run(SourceHistory.none)(checked)).map(result =>
         assert(Fixtures.shown(result) == List("kb/acme/0001-use-yaml.md:5 error decision-state-unknown"))
       )
+    "shows the new id of its record" in {
+      val record = DocKey(Fixtures.get(BundleLabel.parse("acme")), "0001-use-yaml.md")
+      val id     = NewId.Next(Present(Fixtures.get(IdPrefix.parse("KB"))))
+      for
+        store <- KnowledgeStore.memory(
+          Fixtures.store("kb"),
+          records.map((path, text) => (Fixtures.store(path), text))
+        )
+        plan <- giveNewId(store, NewIdRequest(record, id))
+      yield assert(
+        plan.changes.map(change => (change.file.value.stripPrefix("kb/acme/"), change.line, change.after.mkString)) ==
+          Chunk(
+            ("KB-0001-use-yaml.md", 4, "former_ids: [\"0001\"]"),
+            ("KB-0001-use-yaml.md", 7, "# KB-0001: Use YAML"),
+            ("index.md", 8, "* [KB-0001](KB-0001-use-yaml.md)")
+          )
+      )
+    }
   }

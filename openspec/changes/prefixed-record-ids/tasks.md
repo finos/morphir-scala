@@ -23,7 +23,7 @@ requests, and each group is green on its own. Verify group 1 with `./mill morphi
 - [x] 2.2 Find out on all three platforms if the atomic move of Kyo replaces a file, and if it can refuse an existing file or a
   symbolic link without a target. It replaces, and it cannot refuse, so STO-1 says that the store looks first. Verify both with
   the tests of the disk store.
-- [ ] 2.3 Add `KnowledgeStore`, its errors in `HostingException`, and the stores over memory and disk. Verify with a test for
+- [x] 2.3 Add `KnowledgeStore`, its errors in `HostingException`, and the stores over memory and disk. Verify with a test for
   each scenario of "Supply a store that can write", "Write each file completely or not at all", "Refuse edits that are out of
   date" and "Write only inside the knowledge directory", on all three platforms. Extend the browser test with a plan and a commit
   in memory.
@@ -31,16 +31,16 @@ requests, and each group is green on its own. Verify group 1 with `./mill morphi
 
 ## 3. Hosting library: a new id for a record (ID-2, REK-2, REK-3)
 
-- [ ] 3.1 Add `former_ids` to the keys of `RecordProfile` and to both registers. Verify that it is not an unknown key.
-- [ ] 3.2 Add the list of all references with their targets, and its comparison for two snapshots. Verify with a test for each
+- [x] 3.1 Add `former_ids` to the keys of `RecordProfile` and to both registers. Verify that it is not an unknown key.
+- [x] 3.2 Add the list of all references with their targets, and its comparison for two snapshots. Verify with a test for each
   scenario of "Keep what every reference names", where the test edits the texts itself. Do this before the editor exists.
-- [ ] 3.3 Add `RecordEditor` with the plan for the file of the record and for every reference. Verify with a test for each
+- [x] 3.3 Add `RecordEditor` with the plan for the file of the record and for every reference. Verify with a test for each
   scenario of "Plan a new id for a record" and "Change the references to the record", also with CRLF, a fragment in a link, a
   relative and a bundle-rooted link, two links on one line, a flow list and a block list in `supersedes`, and a `former_ids` that
   already has an entry.
-- [ ] 3.4 Add the refusals, the checks of the host and the list of mentions. Verify with a test for each scenario of "Refuse a
+- [x] 3.4 Add the refusals, the checks of the host and the list of mentions. Verify with a test for each scenario of "Refuse a
   new id that is not safe", "Check a plan before it is written" and "List the mentions that a plan does not change".
-- [ ] 3.5 Update the README with an example that a test runs, and `CHANGELOG.md`. Verify with
+- [x] 3.5 Update the README with an example that a test runs, and `CHANGELOG.md`. Verify with
   `./mill --ticker false -i ci.lint` and with `publishArtifacts` on all three platforms.
 
 **Pull request 2: the tool and the first prefixes**

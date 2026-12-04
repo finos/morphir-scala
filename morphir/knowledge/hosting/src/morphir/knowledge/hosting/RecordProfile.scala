@@ -84,7 +84,8 @@ object RecordProfile:
       states = Chunk("Proposed", "Accepted", "Superseded", "Withdrawn"),
       supersededStates = Chunk("Superseded"),
       supersedesKey = Present("supersedes"),
-      prefixesKey = Present("record_prefixes")
+      prefixesKey = Present("record_prefixes"),
+      formerIdsKey = Present("former_ids")
     )
   )
 
@@ -96,7 +97,8 @@ object RecordProfile:
       states = Chunk("Backlog", "Refinement", "InProgress", "Released", "Cancelled", "Superseded"),
       supersededStates = Chunk("Superseded"),
       bundleFlag = Present("intent"),
-      prefixesKey = Present("record_prefixes")
+      prefixesKey = Present("record_prefixes"),
+      formerIdsKey = Present("former_ids")
     )
   )
 
