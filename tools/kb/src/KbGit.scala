@@ -32,7 +32,8 @@ final case class KbGit(root: Path, prefix: String):
 
   /** The command that gives files their committed text again and deletes the new ones. */
   def restoring(changed: Chunk[String], added: Chunk[String]): String =
-    val restore = s"git -C ${KbGit.quoted(KbPath.render(root))} restore -- ${changed.map(KbGit.quoted).mkString(" ")}"
+    val git     = s"git -C ${KbGit.quoted(KbPath.render(root))} --literal-pathspecs"
+    val restore = s"$git restore -- ${changed.map(KbGit.quoted).mkString(" ")}"
     val remove  = added.map(file => KbGit.quoted(KbPath.render(at(file)))).mkString(" ")
     if added.isEmpty then restore else s"$restore && rm -f -- $remove"
 

@@ -206,7 +206,7 @@ object KbRekey:
     sb ++= (
       if outcome.written then
         "\nwritten. Every reference has the same target as before, and the checks report nothing more.\n" +
-          s"Read the listed lines, and run `kb refresh` to put the record in its place in the index.\n"
+          "Read the listed lines, and run `kb refresh` to put the record in its place in the index.\n"
       else "\nnothing written. Run the command again with --write.\n"
     )
     sb.toString

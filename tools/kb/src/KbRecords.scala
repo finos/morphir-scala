@@ -39,7 +39,7 @@ object KbRecords:
    * @param none
    *   the error when there is none
    * @param several
-   *   what they are and what to write in place of the text, such as `intents, so give a file name`
+   *   what they are and what to write in place of the text, such as `intents. Give a file name`
    */
   final case class Wording[R](none: String, several: String, id: R => String, line: R => String)
 
