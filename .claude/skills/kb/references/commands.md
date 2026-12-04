@@ -393,7 +393,7 @@ Gives one decision record or intent a new id, with every reference to it. Withou
 The record is positional: its id, its file name without `.md`, or `bundle-label:/path.md`, which is always unambiguous.
 
 ```bash
-.claude/skills/kb/kb record rekey 0036-local-web-host-and-github-connection-settings --prefix UI
+.claude/skills/kb/kb record rekey 0036-some-slug --prefix UI
 ```
 
 The output has three lists: each line that changes, the lines that have the old file name, and the lines that mention the old

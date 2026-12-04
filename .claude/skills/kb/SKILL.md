@@ -125,7 +125,7 @@ root index of the bundle registers. `kb record rekey` moves one record to a pref
 and corrects every reference. Never rename a record by hand. Look at the preview first, and then add `--write`.
 
 ```bash
-.claude/skills/kb/kb record rekey 0036-local-web-host-and-github-connection-settings --prefix UI
+.claude/skills/kb/kb record rekey 0036-some-slug --prefix UI
 ```
 
 → [references/commands.md](references/commands.md#record-rekey) for what it changes, and what it only lists.
