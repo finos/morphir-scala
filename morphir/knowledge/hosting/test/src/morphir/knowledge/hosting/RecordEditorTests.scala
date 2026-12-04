@@ -311,9 +311,11 @@ class RecordEditorTests extends Test[Any]:
         assert(name.getMessage.contains("kb/bundles/spec/0009-c.md:5: `supersedes: 0004-b`")))
     "when a link goes to the heading with the id" in
       (for
-        other <- refused(Map("work/note.md" -> note()("[a](/0036-local-host.md#0036-local-host)")))
-        own   <- refused(Map("work/0036-local-host.md" -> intent()("# 0036: Local host\n\n[a](#0036-local-host)")))
+        other   <- refused(Map("work/note.md" -> note()("[a](/0036-local-host.md#0036-local-host)")))
+        own     <- refused(Map("work/0036-local-host.md" -> intent()("# 0036: Local host\n\n[a](#0036-local-host)")))
+        escaped <- refused(Map("work/note.md" -> note()("[a](/0036-local-host.md#%30036%2dlocal-host)")))
       yield
+        assert(escaped.getMessage.startsWith("kb/bundles/work/note.md:7: the link to"), escaped.getMessage)
         assert(
           other.getMessage.startsWith("kb/bundles/work/note.md:7: the link to `/0036-local-host.md#0036-local-host`")
         )

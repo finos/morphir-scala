@@ -5,6 +5,7 @@ import morphir.knowledge.hosting.*
 import morphir.knowledge.okf.*
 
 import java.util.Locale
+import scala.util.matching.Regex
 
 private[hosting] final class NewIdPlanner(reader: KnowledgeReader) extends RecordEditor:
 
@@ -145,7 +146,16 @@ private[hosting] object NewIdPlanner:
       case Absent         => Result.unit
 
   private def fragmentOf(reference: Reference): String =
-    reference.suffix.dropWhile(_ != '#').drop(1).toLowerCase(Locale.ROOT)
+    decoded(reference.suffix.dropWhile(_ != '#').drop(1)).toLowerCase(Locale.ROOT)
+
+  private val Escape = "%([0-7][0-9a-fA-F])".r
+
+  /** The text with its ASCII characters decoded. An id has no others. */
+  private def decoded(text: String): String =
+    Escape.replaceAllIn(
+      text,
+      escape => Regex.quoteReplacement(Integer.parseInt(escape.group(1), 16).toChar.toString)
+    )
 
   /** The authored documents that change, in the order of their files, with their edits. */
   def editsOf(
