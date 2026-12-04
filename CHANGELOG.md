@@ -6,7 +6,9 @@ the shape of the next release, and it is what CI stamps on every build. Dated he
 `## [Unreleased]` is optional and carries no build meaning; use it for entries not yet assigned to
 a release.
 
-## [0.5.0-M14]
+## [0.5.0-M15]
+
+## [0.5.0-M14] - 2026-12-04
 
 ### Added
 - `morphir-langkit-markdown` reads and writes footnotes: `[^label]` references and `[^label]: …` definitions. Turn them
