@@ -1,5 +1,10 @@
 # Log
 
+## 2026-12-04
+
+* **Update**: [Markdown GFM Profile](/markdown-gfm-profile.md) describes the opt-in footnotes extension, which 0.5.0-M14
+  ships.
+
 ## 2026-12-03
 
 * **Update**: [Knowledge Base Tooling](/knowledge-base-tooling.md) describes ids with a prefix in every command, and

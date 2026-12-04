@@ -2,11 +2,11 @@
 type: Intent
 title: Markdown footnotes
 description: "Recognize GitHub-style footnotes behind an opt-in extension, and render them as cmark-gfm does."
-state: InProgress
+state: Released
 kind: feature
 breaking: true
 created: 2026-12-01
-state_since: 2026-12-01
+state_since: 2026-12-04
 tags: [langkit, markdown, footnotes, okf]
 sources:
   - id: okf-0-3-support
@@ -18,6 +18,8 @@ sources:
   - id: okf-spec
     resource: https://github.com/open-knowledge-format/open-knowledge-format/blob/527e81aff55992be21507e97004286789126f88c/SPEC.md
     title: Open Knowledge Format specification, version 0.3, sections 4.2 and 5.1
+capability: morphir/morphir-scala:/markdown-gfm-profile.md
+artifacts: [pkg:maven/org.finos.morphir/morphir-langkit-markdown_3@0.5.0-M14, pkg:maven/org.finos.morphir/morphir-langkit-markdown_sjs1_3@0.5.0-M14, pkg:maven/org.finos.morphir/morphir-langkit-markdown_native0.5_3@0.5.0-M14]
 ---
 
 # 0044 — Markdown footnotes
@@ -81,6 +83,12 @@ Three examples are a weak measure, so unit tests cover the other cases, such as 
 inside a list.
 
 The full requirements and the design are in the OpenSpec change that delivers this work.[^okf-0-3-support]
+
+## Where this stands
+
+Released on 2026-12-04 in 0.5.0-M14, for the JVM, Scala.js and Scala Native. The ScalaTags and kyo-ui writers of the same
+release render footnotes. The [Markdown GFM Profile Capability](../morphir/morphir-scala/markdown-gfm-profile.md) describes
+what the extension does today.
 
 ## Rejected alternatives
 
