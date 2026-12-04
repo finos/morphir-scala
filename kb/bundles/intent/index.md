@@ -6,6 +6,12 @@ intent: true
 system: pkg:maven/org.finos.morphir/morphir-core
 capability_bundle: morphir/morphir-scala
 stale_after_days: 60
+record_prefixes:
+  ENG: Engines that run Morphir programs or logic programs
+  EXT: Extensions of Morphir, their protocol and their packages
+  KB: The knowledge base, its checks and its tool
+  RULE: Rules and rule packs, and the languages to write them
+  UI: Screens, components and their hosts
 ---
 
 # Intent

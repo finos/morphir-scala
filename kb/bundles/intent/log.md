@@ -1,5 +1,9 @@
 # Log
 
+## 2026-12-03
+
+* **Update**: Registered the id prefixes `ENG`, `EXT`, `KB`, `RULE` and `UI` in the [index](/index.md).
+
 ## 2026-12-01
 
 * **Creation**: [0044](/0044-markdown-footnotes.md), Markdown footnotes (InProgress). It takes footnotes off the
