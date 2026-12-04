@@ -231,8 +231,10 @@ The distinction that most often needs care is **Decision Record vs Design Note**
 understanding improves — that is what makes it useful. A Decision Record must not be. If the document should change
 when you learn more, it is a Design Note.
 
-An id can also have a prefix that the root index of the bundle registers in `record_prefixes`, as in `UI-0002-slug.md`. Only
-the check commands support that today, so no bundle registers one yet.
+An id can also have a prefix for its area, as in `UI-0002-slug.md`. The root index of the bundle registers the prefixes in
+`record_prefixes`, each with a text that says what it is for. Use `kb intent new --prefix UI` for a new intent. To give an
+existing decision or intent a new id, use `kb record rekey` and do not rename the file: the command corrects the references,
+and the record keeps its old id in `former_ids`.
 
 Full guidance: [`.claude/skills/kb/references/decisions.md`](../.claude/skills/kb/references/decisions.md), and the
 reasoning in [decision 0004](./bundles/morphir/morphir-scala/decisions/0004-decision-records-are-a-third-register.md).

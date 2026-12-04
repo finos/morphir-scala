@@ -1,5 +1,10 @@
 # Log
 
+## 2026-12-03
+
+* **Update**: [Knowledge Base Tooling](/knowledge-base-tooling.md) describes ids with a prefix in every command, and
+  `kb record rekey`, which gives a decision or an intent a new id.
+
 ## 2026-12-02
 
 * **Creation**: Added decisions 0019 and 0020. [The kb tool is a module of the main build](/decisions/0019-the-kb-tool-is-a-module-of-the-main-build.md),

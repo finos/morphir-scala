@@ -40,8 +40,28 @@ record_prefixes:
   UI: Screens, components and their hosts
 ```
 
-The check commands accept a registered prefix and report any other one. **Do not register one yet.** The other commands,
-such as `kb decision show` and `kb index`, still read an id from leading digits only, so they would not find the record.
+The checks report a prefix that is not registered. A new prefix is one line in the root index of the bundle. Register one
+when several records of an area are easier to find together, and write the text so that an author can choose between the
+prefixes. When work touches two areas, use the one whose behavior changes. Nothing reads a meaning from a prefix, so a wrong
+choice breaks nothing, and [`kb record rekey`](./commands.md#record-rekey) can correct it.
+
+Every command accepts an id in any letter case and without the zeros in front: `ui-2` is `UI-0002`.
+
+### Giving a record a new id
+
+`kb record rekey` gives one record a new id: for an area, or because two branches took the same number. The words of the file
+name stay. It changes every reference to the record in `kb/bundles`, and writes only when each reference keeps its target and
+no check reports more. The record lists the old id:
+
+```yaml
+former_ids: ["0036"]
+```
+
+Commits and issues still say `0036`, so a command that shows a record follows a former id and says what the id is now. A
+command that changes a record refuses it, because the author can mean the record that has the number now. The command counts
+a former id as taken, and gives it to no second record.
+
+A new id is not a change of the decision, so it is correct for a decision record too, which is otherwise never edited.
 
 ## Frontmatter
 
@@ -53,6 +73,7 @@ description: "One sentence, mirrored into the index."
 state: Accepted                # Proposed | Accepted | Superseded | Withdrawn
 decided: 2026-07-29            # YYYY-MM-DD
 supersedes: ["0002"]           # optional
+former_ids: ["0005"]           # ids that the record had before; `kb record rekey` writes it
 superseded_by: /decisions/0009-some-slug.md  # required when state is Superseded
 reason: "…"                    # required when state is Withdrawn
 tags: [kyo, architecture]
@@ -81,14 +102,15 @@ from the record's own directory without one. A bare id such as `"0009"` is accep
 .claude/skills/kb/kb decision list --bundle morphir-scala
 .claude/skills/kb/kb decision list --json
 
-.claude/skills/kb/kb decision show 0005             # id, slug, or bare number
+.claude/skills/kb/kb decision show 0005             # id, file name without .md, or bare number
 .claude/skills/kb/kb decision show 0005 --body
 .claude/skills/kb/kb decision show 0005 --json
 .claude/skills/kb/kb decision show 0001 --bundle morphir-scala
 ```
 
 Ids are unique within a bundle, not across the knowledge base, so `0001` may name a record in more than one. When it
-does, `show` lists the candidates and exits non-zero rather than picking one; `--bundle` narrows it.
+does, `show` lists the candidates and exits non-zero rather than picking one; `--bundle` narrows it. A command looks for a
+record that has the id now in every bundle before it looks for one that had it.
 
 There is no `kb decision new`. Use `kb add-concept`, which already handles the file, the frontmatter and the index
 entry:

@@ -47,30 +47,30 @@ requests, and each group is green on its own. Verify group 1 with `./mill morphi
 
 ## 4. Ids in every command (ID-1, ID-2, ID-3)
 
-- [ ] 4.1 Use the registers in `Intent`, `Decision`, `KbIntent.findAll`, `KbDecision.findAll` and `SuccessorRef`, and delete
+- [x] 4.1 Use the registers in `Intent`, `Decision`, `KbIntent.findAll`, `KbDecision.findAll` and `SuccessorRef`, and delete
   their code for digits. Verify with a test for each scenario of "Accept every form of a record id", with subprocess tests for
   `intent show`, `intent start`, `intent supersede --by` and `decision show`.
-- [ ] 4.2 Follow a former id in the commands that show, and refuse it in those that change. Verify with a test for each
+- [x] 4.2 Follow a former id in the commands that show, and refuse it in those that change. Verify with a test for each
   scenario of "Find a record by a former id".
-- [ ] 4.3 Add `kb intent new --prefix`. Verify with a test for each scenario of "Create an intent with a prefix", and that the
+- [x] 4.3 Add `kb intent new --prefix`. Verify with a test for each scenario of "Create an intent with a prefix", and that the
   generated intent index has the prefixed records in order.
 
 ## 5. The `kb record rekey` command (REK-1, REK-4)
 
-- [ ] 5.1 Make the plans of `kb check` and `kb intent check` available without a run, so that the command gives the same ones to
+- [x] 5.1 Make the plans of `kb check` and `kb intent check` available without a run, so that the command gives the same ones to
   the editor. Verify that the output of both commands on this repository does not change.
-- [ ] 5.2 Add the command with its preview, `--prefix`, `--id`, `--write` and `--json`. Verify with subprocess tests in a scratch
+- [x] 5.2 Add the command with its preview, `--prefix`, `--id`, `--write` and `--json`. Verify with subprocess tests in a scratch
   git repository for each scenario of "Show a new id before it is written" and "Write a new id that is checked".
-- [ ] 5.3 Add the search in the tracked files outside `kb/bundles`. Verify with a scratch git repository for each scenario of
+- [x] 5.3 Add the search in the tracked files outside `kb/bundles`. Verify with a scratch git repository for each scenario of
   "List the mentions in the rest of the repository", and with a directory that is not a git repository, where the command says
   that it did not search.
 
 ## 6. Documentation
 
-- [ ] 6.1 Update `references/commands.md`, `references/decisions.md`, `references/checks.md`, the `kb` and `intent` skills and
+- [x] 6.1 Update `references/commands.md`, `references/decisions.md`, `references/checks.md`, the `kb` and `intent` skills and
   `kb/AGENTS.md`: how to register a prefix, when to use one, and how to give a record a new id. Remove the text that says not
   to register a prefix yet. Verify with `mise run kb:check`.
-- [ ] 6.2 Update the capability `knowledge-base-tooling.md`, the log of its bundle and `CHANGELOG.md`. Verify with
+- [x] 6.2 Update the capability `knowledge-base-tooling.md`, the log of its bundle and `CHANGELOG.md`. Verify with
   `mise run kb:check`.
 
 ## 7. The first prefixes (DAT-1)
