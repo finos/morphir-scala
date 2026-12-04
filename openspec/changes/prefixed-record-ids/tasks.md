@@ -66,8 +66,8 @@ requests, and each group is green on its own. Verify group 1 with `./mill morphi
 
 ## 7. The first prefixes (DAT-1)
 
-- [ ] 7.1 Register `UI` and `KB` in the root index of the intent bundle, in a commit of its own. Verify with
-  `mise run kb:check`.
+- [ ] 7.1 Register `ENG`, `EXT`, `KB`, `RULE` and `UI` in the root index of the intent bundle, with the texts of DAT-1, in a
+  commit of its own. Verify with `mise run kb:check`.
 - [ ] 7.2 Compare the two files “Local web host and GitHub connection settings” again, and delete the `0035` one when only the
   number, the state and the day are different. Run `kb refresh`. Verify that `kb check` has no new finding.
 - [ ] 7.3 Run `kb record rekey 0036-local-web-host-and-github-connection-settings --prefix UI --write` and `kb refresh`, in a

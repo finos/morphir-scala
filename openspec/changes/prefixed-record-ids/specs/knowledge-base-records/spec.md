@@ -87,8 +87,20 @@ name, because a link there breaks.
 - **THEN** the output has that file and line as a mention
 
 ### Requirement: Register the first prefixes
-The intent bundle SHALL register `UI` for screens, components and their hosts, and `KB` for the knowledge base, its checks
-and its tool. No two intents of this repository SHALL share an id.
+The intent bundle SHALL register these prefixes:
+
+- `ENG` for engines that run Morphir programs or logic programs
+- `EXT` for extensions of Morphir, their protocol and their packages
+- `KB` for the knowledge base, its checks and its tool
+- `RULE` for rules and rule packs, and the languages to write them
+- `UI` for screens, components and their hosts
+
+No two intents of this repository SHALL share an id.
+
+#### Scenario: New intent in a registered area
+- **WHEN** an author runs `kb intent new --prefix EXT` with a title on this repository, and no intent has or had an id with
+  that prefix
+- **THEN** the new intent has the id `EXT-0001`
 
 #### Scenario: Shared ids
 - **WHEN** `kb intent check` runs on this repository

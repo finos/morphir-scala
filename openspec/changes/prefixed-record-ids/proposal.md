@@ -38,7 +38,8 @@ without any error.
 
 **Knowledge base**
 
-- The intent bundle registers its first prefixes, `UI` and `KB`.
+- The intent bundle registers its first prefixes: `ENG` (engines), `EXT` (extensions), `KB` (the knowledge base), `RULE`
+  (rules) and `UI` (screens).
 - `0036-local-web-host-and-github-connection-settings.md` becomes `UI-0001-…`.
 - `0035-local-web-host-and-github-connection-settings.md` is deleted. It is an old copy of `0036`: only the number, the
   state and one date are different. After that, no two intents share an id.

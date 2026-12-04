@@ -219,10 +219,17 @@ transaction for several files. When a write fails in the middle, the error lists
 
 <h3 id="dat-1">DAT-1. The first prefixes and the shared ids</h3>
 <pre><code class="language-yaml">record_prefixes:
+  ENG: Engines that run Morphir programs or logic programs
+  EXT: Extensions of Morphir, their protocol and their packages
   KB: The knowledge base, its checks and its tool
+  RULE: Rules and rule packs, and the languages to write them
   UI: Screens, components and their hosts</code></pre>
-<p>Two prefixes are enough to start. A new one is one line in the index, so nobody has to guess a list of areas now. The
-bundle of the decisions registers none until a decision needs one.</p>
+<p>A new prefix is one line in the index. The bundle of the decisions registers none until a decision needs one.</p>
+<p>Some work touches two areas. The author then uses the area whose behavior changes. A new rule for documents is
+<code>RULE</code>, and a new option of <code>kb check</code> is <code>KB</code>. A faster solver is <code>ENG</code>, also when
+only rules use it. No check reads a meaning from the prefix, so a wrong choice breaks nothing, and <code>kb record rekey</code>
+can correct it.</p>
+<p>Only <code>UI</code> gets a record in this change. The other four are for new intents.</p>
 <p>The four shared ids go away with two steps:</p>
 <ol>
 <li>Delete <code>0035-local-web-host-….md</code>. It is an old copy of <code>0036</code>. A record is normally never deleted, but
