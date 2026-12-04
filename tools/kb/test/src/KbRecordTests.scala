@@ -95,15 +95,17 @@ object KbRecordFixtures:
   def exists(kbRoot: Path, file: String): Boolean < (Sync & Abort[Throwable]) =
     Path.run(directory(repository(kbRoot), file).exists)
 
-  /** Every file of the store with its text. */
+  /**
+   * Every file of the store with its text. It does not go into `.git`, where git can delete files in the background.
+   */
   def texts(kbRoot: Path): Map[String, String] < Sync =
     Sync.defer {
-      val root = KbPath.toNio(repository(kbRoot))
-      val all  = java.nio.file.Files.walk(root).toArray(size => new Array[java.nio.file.Path](size))
-      all.toSeq
-        .filter(path => java.nio.file.Files.isRegularFile(path) && !root.relativize(path).startsWith(".git"))
-        .map(path => root.relativize(path).toString -> java.nio.file.Files.readString(path))
-        .toMap
+      val root                                                 = KbPath.toNio(repository(kbRoot))
+      def in(directory: java.nio.file.Path): Seq[java.io.File] =
+        directory.toFile.listFiles.toSeq.filter(_.getName != ".git").flatMap(file =>
+          if file.isDirectory then in(file.toPath) else Seq(file)
+        )
+      in(root).map(file => root.relativize(file.toPath).toString -> java.nio.file.Files.readString(file.toPath)).toMap
     }
 
   def repository(kbRoot: Path): Path = Path(kbRoot.parts.dropRight(1)*)
