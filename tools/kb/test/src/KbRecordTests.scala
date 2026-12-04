@@ -129,6 +129,9 @@ import KbRecordFixtures.*
 
 class KbRecordIdTests extends Test[Any]:
 
+  // One test at a time, because each starts processes, and the time limit counts while they wait for a processor.
+  override def config: RunConfig = super.config.globallySequential(true)
+
   "every form of an id" - {
     "has a prefix, in any letter case and without the zeros" in {
       for
@@ -265,6 +268,9 @@ class KbRecordIdTests extends Test[Any]:
   }
 
 class KbRekeyTests extends Test[Any]:
+
+  // One test at a time, because each starts processes, and the time limit counts while they wait for a processor.
+  override def config: RunConfig = super.config.globallySequential(true)
 
   private val newFile = "kb/bundles/intent/UI-0001-local-host.md"
   private val oldFile = "kb/bundles/intent/0036-local-host.md"

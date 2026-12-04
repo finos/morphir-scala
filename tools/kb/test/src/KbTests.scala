@@ -62,7 +62,12 @@ object KbFixtures:
 
   def process(kbRoot: Path, args: String*): Ended < Sync =
     val launcher = java.nio.file.Path.of(sys.props("java.home"), "bin", "java").toString
-    start(Seq(launcher, "-cp", sys.props("java.class.path"), "KbApp") ++ args ++ Seq("--kb", kbRoot.toString))
+    // The process is short, so it needs less time with the fast compiler and the small collector only.
+    val short = Seq("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC")
+    start((launcher +: short) ++ Seq("-cp", sys.props("java.class.path"), "KbApp") ++ args ++ Seq(
+      "--kb",
+      kbRoot.toString
+    ))
 
   def start(command: Seq[String]): Ended < Sync =
     Sync.defer {
