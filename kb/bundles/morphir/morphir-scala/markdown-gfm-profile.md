@@ -1,8 +1,8 @@
 ---
 type: Capability
 title: Markdown GFM Profile
-description: "morphir-langkit-markdown parses CommonMark 0.31.2 and, behind MdProfile.gfm, GitHub Flavored Markdown's five extensions, with a conformance-measured writer."
-tags: [langkit, markdown, gfm, commonmark, conformance]
+description: "morphir-langkit-markdown parses CommonMark 0.31.2, GitHub Flavored Markdown's five extensions behind MdProfile.gfm, and footnotes behind a separate extension, with a conformance-measured writer."
+tags: [langkit, markdown, gfm, commonmark, footnotes, conformance]
 status: stable
 ---
 
@@ -32,6 +32,32 @@ filter is on, and only the meaning of the tag differs — so it branches at lowe
 meaning. Neither the CST-to-CST rewrite stage nor the AST-to-AST rewrite stage ever takes a profile: anything
 either could decide, an earlier stage already could have. Full reasoning:
 [decision 0015](/decisions/0015-profile-branches-at-the-earliest-capable-stage.md).
+
+## Footnotes
+
+A footnote has two parts: `[^label]` in running text is the reference, and a line that starts with `[^label]:` opens
+the definition. No specification defines footnotes, so `MdProfile.gfm` does not enable them. A caller that wants what
+GitHub shows adds the extension, which is available from 0.5.0-M14:
+
+```scala
+MdProfile.gfm.withExtension(MdExtension.Footnotes)
+```
+
+| Part | Rule | Branches at |
+| --- | --- | --- |
+| Definition | A container, like a list item. Lines indented four or more columns belong to it, so it can hold paragraphs, quotes and code blocks. | Block parse |
+| Reference | `[^label]` with a matching definition anywhere in the document. Labels match as link labels do, in any letter case. Without a definition, it stays text. | Inline parse |
+
+A link wins over a footnote reference: `[^note](/target)` is a link.
+
+A definition stays in the tree where the author wrote it. The HTML writer and the kyo-ui writer number the references
+in order of first use. They add one section of footnotes after the body, with back links, and leave out a definition
+that nothing references.
+
+The reference implementation is cmark-gfm, GitHub's own parser. The ScalaTags writer passes the three footnote examples
+of its [test file](https://github.com/github/cmark-gfm/blob/63dd7b72e0b785a967cb2f760e22e4e5e45bcd4b/test/extensions.txt)
+byte for byte, and the three also keep their rendering after the Markdown writer writes them back. Three examples are a
+small sample, so unit tests cover the other cases.
 
 ## Conformance
 

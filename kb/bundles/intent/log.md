@@ -1,5 +1,10 @@
 # Log
 
+## 2026-12-04
+
+* **Update**: Released [0044](/0044-markdown-footnotes.md) in 0.5.0-M14, linking the
+  [Markdown GFM Profile](../morphir/morphir-scala/markdown-gfm-profile.md) Capability, which now describes footnotes.
+
 ## 2026-12-03
 
 * **Update**: Registered the id prefixes `ENG`, `EXT`, `KB`, `RULE` and `UI` in the [index](/index.md).
