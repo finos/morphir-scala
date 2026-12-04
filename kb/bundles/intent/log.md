@@ -3,6 +3,8 @@
 ## 2026-12-03
 
 * **Update**: Registered the id prefixes `ENG`, `EXT`, `KB`, `RULE` and `UI` in the [index](/index.md).
+* **Removal**: Deleted a second file of the intent about the local web host. It was an old copy, with the number 0035 and the
+  state Refinement.
 
 ## 2026-12-01
 
