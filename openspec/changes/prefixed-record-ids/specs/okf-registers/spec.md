@@ -29,7 +29,8 @@ SHALL NOT be a target of `superseded_by` or `supersedes`.
 
 ### Requirement: Find the records that a person means
 A register SHALL find the records of a bundle for an id, or for a file name without `.md`. Records that have the id now
-SHALL come before every record that had it. The result SHALL say whether it is by a former id.
+SHALL come before every record that had it. The result SHALL say whether it is by a former id. A host that has its own type for
+a record SHALL be able to use the same search.
 
 #### Scenario: Current id
 - **WHEN** `0036-other.md` has the id `0036`, and `UI-0001-host.md` had it
@@ -50,3 +51,7 @@ Former ids SHALL count, so that an id is not given to a second record.
 #### Scenario: Highest id was given away
 - **WHEN** the ids of the bundle are `0001` and `UI-0001`, and `UI-0001` had the id `0002`
 - **THEN** the next id without a prefix is `0003`
+
+#### Scenario: Very large number
+- **WHEN** the highest id without a prefix is `99999999999`
+- **THEN** the next one is `100000000000`

@@ -105,16 +105,16 @@ becomes <code>UI-0001-local-web-host-and-github-connection-settings.md</code>. T
 <code>0036-morphir-ir-…</code> keeps the number.</p>
 
 <svg viewBox="0 0 900 250" role="img" aria-labelledby="flow-title">
-<title id="flow-title">kb record rekey: a snapshot gives a plan of edits, both states are checked in memory, the preview stops there, and with --write the store commits the edits when no file changed and the tool checks the files on disk again</title>
+<title id="flow-title">kb record rekey: a snapshot gives a plan of edits, the references and the findings of both states are compared in memory, the preview stops there, and with --write the store commits the edits when no file changed and the tool checks the files on disk again</title>
 <defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
 <rect class="box" x="10" y="40" width="150" height="56" rx="6"/><text x="85" y="64" text-anchor="middle">Snapshot</text><text x="85" y="83" text-anchor="middle">all texts, one time</text>
 <rect class="box" x="195" y="40" width="150" height="56" rx="6"/><text x="270" y="64" text-anchor="middle">Plan</text><text x="270" y="83" text-anchor="middle">edits and mentions</text>
-<rect class="box" x="380" y="40" width="170" height="56" rx="6"/><text x="465" y="64" text-anchor="middle">Check in memory</text><text x="465" y="83" text-anchor="middle">before and after the edits</text>
+<rect class="box" x="380" y="40" width="170" height="56" rx="6"/><text x="465" y="64" text-anchor="middle">Check in memory</text><text x="465" y="83" text-anchor="middle">references, then findings</text>
 <rect class="box" x="585" y="40" width="130" height="56" rx="6"/><text x="650" y="64" text-anchor="middle">Preview</text><text x="650" y="83" text-anchor="middle">nothing written</text>
 <rect class="box" x="585" y="160" width="130" height="56" rx="6"/><text x="650" y="184" text-anchor="middle">Commit</text><text x="650" y="203" text-anchor="middle">compares, writes</text>
 <rect class="box" x="750" y="160" width="140" height="56" rx="6"/><text x="820" y="184" text-anchor="middle">Check on disk</text><text x="820" y="203" text-anchor="middle">both commands</text>
-<rect class="box" x="380" y="160" width="170" height="56" rx="6"/><text x="465" y="184" text-anchor="middle">Refused</text><text x="465" y="203" text-anchor="middle">the new finding is shown</text>
-<text x="662" y="132">--write</text><text x="475" y="132">a new finding</text>
+<rect class="box" x="380" y="160" width="170" height="56" rx="6"/><text x="465" y="184" text-anchor="middle">Refused</text><text x="465" y="203" text-anchor="middle">the difference is shown</text>
+<text x="662" y="132">--write</text><text x="475" y="132">a difference</text>
 <path class="arrow" d="M160,68 L193,68"/><path class="arrow" d="M345,68 L378,68"/><path class="arrow" d="M550,68 L583,68"/><path class="arrow" d="M650,96 L650,158"/><path class="arrow" d="M715,188 L748,188"/><path class="arrow" d="M465,96 L465,158"/>
 </svg>
 <p><strong>Figure 1:</strong> A change is complete and checked before the first file is written.</p>
@@ -125,15 +125,22 @@ becomes <code>UI-0001-local-web-host-and-github-connection-settings.md</code>. T
   def readId(text: String): Maybe[RecordId]
   /** The id at the start of a file name. */
   def idOfFile(name: String): Maybe[RecordId]
+  /** The records that a text names. `names` gives the file name and the former ids of one. */
+  def find[A](text: String, records: Chunk[A])(names: A =&gt; RecordNames): FoundRecords[A]
+  def nextId(prefix: Maybe[IdPrefix], records: Chunk[RecordNames]): RecordId
 
 final class BundleRecords:
-  def find(text: String): FoundRecords
+  def formerIds(record: RegisterRecord): Chunk[RecordId]
+  def find(text: String): FoundRecords[RegisterRecord]
   def nextId(prefix: Maybe[IdPrefix]): RecordId
 
-enum FoundRecords { case ById(records), ByName(records), ByFormerId(records), Nothing }</code></pre>
-<p>The commands keep their loader, but <code>Intent.id</code>, <code>Decision.id</code>, the lookups and
-<code>SuccessorRef</code> call these functions in place of their own code for digits. <code>decision list</code> and the
-intent index sort by the order of <code>RecordId</code>: ids without a prefix first, and then each prefix by number.</p>
+enum FoundRecords[+A] { case ById(records), ByName(records), ByFormerId(records), Nothing }</code></pre>
+<p>The commands keep their loader, which has its own types for a bundle and a document. So the lookup takes any record and a
+function that gives its names, and <code>BundleRecords</code> uses the same lookup. <code>Intent.id</code>,
+<code>Decision.id</code>, the lookups and <code>SuccessorRef</code> call these functions in place of their own code for digits.
+The functions are over the two parsers that <code>RecordId</code> already has.</p>
+<p>The number of an id is a text of any length, so the next one is counted without <code>Int</code>. <code>decision list</code>
+and the intent index sort by the order of <code>RecordId</code>: ids without a prefix first, and then each prefix by number.</p>
 <p>A person can write <code>ui-2</code>. A file name cannot: <code>ui-0002-x.md</code> has no id, as before. An input is for the
 person who types it, and a file name is for everybody who reads it.</p>
 
@@ -150,9 +157,13 @@ the id of another intent, and that is correct.</p>
 file.</p>
 
 <h3 id="id-3">ID-3. An id that names two records is an error</h3>
-<p>All <code>intent</code> commands now refuse an id that two intents share, and list the file names. Today,
+<p>All <code>intent</code> commands, and <code>--by</code> of <code>intent supersede</code>, now refuse an id that two intents
+share, and list the file names. Today,
 <code>kb intent start 0036</code> moves the first one, which is a silent mistake. <code>kb decision show</code> already works
 this way.</p>
+<p>A current id is looked for in every bundle of the search before a former one. <code>kb record rekey</code> also takes
+<code>bundle-label:/path.md</code>, the form of <code>capability</code>, because two directories can have a file of the same
+name.</p>
 
 <h3 id="rek-1">REK-1. One record at a time, with a preview</h3>
 <pre><code class="language-console">$ kb record rekey 0036-local-web-host-and-github-connection-settings --prefix UI
@@ -161,46 +172,81 @@ intent 0036 -&gt; UI-0001
 changes (lines in the record, the design note and the index)
   kb/bundles/intent/UI-0001-local-web-….md:10   + former_ids: ["0036"]
   …
-references outside kb/bundles that break (0)
-mentions that stay (0)
+lines that have the old file name and do not change (0)
+lines that mention the old id and do not change (0)
 nothing written. Run the command again with --write.</code></pre>
 <p>The verb is <code>rekey</code>, because only the id changes, and the words of the file name stay. The command is below
 <code>record</code>, because it is the same for decisions and intents. <code>--prefix</code> is the normal form, where nobody
 has to look for a free number. <code>--id</code> is for an exact id, also one without a prefix.</p>
 <p>It takes one record. Several at one time would save little, and a reviewer can follow a change of one record.</p>
 
-<h3 id="rek-2">REK-2. The plan is checked in memory before it is written</h3>
-<p>The reader of the hosting library can be over memory, so the edited files can be checked like the real ones. The editor
-checks the snapshot and the edited snapshot, and compares the findings by rule, file and message, where the old and the new
-file of the record are the same. A finding that is there only afterwards refuses the plan. A knowledge base with old
-findings is not a problem.</p>
-<p>This also covers what the editor does not know. A reference in a form that it does not change, such as a link definition
-at the end of a file, gives <code>link-broken</code> in the second check, with the file and the line. The edit of text can
-then stay simple, because it does not have to be proven for every form of Markdown.</p>
-<p>After the commit, the tool reads the disk and runs both checks again. That proves what was written, and not only what was
-planned.</p>
+<h3 id="rek-2">REK-2. Every reference names the same document afterwards</h3>
+<p>The checks are not enough to accept a plan. OKF gives no edge to a path field without a target, so a <code>resource</code>
+that names the old file disappears without a finding. <code>kb check</code> also does not report a broken link in a mirrored
+document. And in a bundle of OKF v0.2, a new file name can take over a reference that was resolved from the bundle root.</p>
+<p>So the editor lists every reference of the snapshot and of the edited snapshot, and compares the two lists:</p>
+<table>
+<thead><tr><th>Reference</th><th>From</th></tr></thead>
+<tbody>
+<tr><td>Links in the text, also of mirrored documents, indexes and logs</td><td><code>Graph</code></td></tr>
+<tr><td><code>resource</code>, <code>sources[].resource</code> and <code>superseded_by</code> of every concept</td>
+<td><code>Graph</code></td></tr>
+<tr><td><code>superseded_by</code> and <code>supersedes</code> of the records</td><td><code>BundleRecords</code></td></tr>
+<tr><td><code>capability</code> of the intents in every state</td><td>the register of the intents</td></tr>
+</tbody>
+</table>
+<p>The lists must be equal when the old file is read as the new one: the same documents, the same order in each document, and
+the same target. If not, there is no plan, and the error names the document, the line and the two targets. This does not
+depend on how the text was edited, so an error in the editor cannot pass.</p>
+<p>Then the editor runs the checks of the host on both states, at one instant. For each rule, severity and file, there must
+not be more findings than before. Messages are not compared, because some contain a path or an id. This finds, for example, a
+prefix that is not registered. A knowledge base with old findings is not a problem.</p>
+<p>The edited snapshot is the old one with the edits over it. It has the texts of the edits, hides the deleted file, and asks
+the old snapshot about every other path, such as <code>docs/guide.md</code>.</p>
+<p>The tool gives the plans of <code>kb check</code> and <code>kb intent check</code>. The second one is left out when no bundle
+has intents. The findings about a mirror and its lock file are not compared, because the plan cannot change those files. After
+the commit, the tool reads the disk and compares the references and the findings again.</p>
+<p><strong>Alternative:</strong> compare only the findings, which was the first version of this plan. A review showed the
+references above, which no rule reports.</p>
 
-<h3 id="rek-3">REK-3. Only references that name one record change</h3>
-<p>The graph and the register say which documents refer to the record: a link, a path field, a <code>supersedes</code> entry,
-or a <code>capability</code>. For each of them, the editor changes the old file name in the source of that link, or in the
-lines of that key. The complete file name is long and special enough for this. The old id changes only in the text of a link
-to the record, in its first heading, and in an entry that resolves to the record by its id.</p>
+<h3 id="rek-3">REK-3. An edit stays inside one reference</h3>
+<p>The editor changes only what it can place exactly:</p>
+<ul>
+<li>In a link, it changes the old file name between the first and the last character of that link, which the Markdown parser
+gives. Another link, a code sample or a URL on the same line does not change.</li>
+<li>In the frontmatter, it changes one complete value in the lines of the key. <code>superseded_by</code> becomes the path of
+the new file, also when it was a legacy id. An entry of <code>supersedes</code> keeps its form, which is an id or a file
+name.</li>
+<li>The old id changes in the text of a link to the record, and at the start of its first heading.</li>
+</ul>
+<p>It does not change a link with a definition at the end of the file, a name with <code>%</code> escapes, or a mirrored
+document. The comparison of REK-2 then refuses the plan and names the line, and the author corrects that link first. This is
+less code than an editor for every form, and those forms are rare.</p>
+<p>There are three more refusals:</p>
+<ul>
+<li>A reference by an id or a file name that two records share. After the change, the text would name only the other one.</li>
+<li>A link with a fragment that starts with the old id, such as <code>#0036-local-host</code>. The heading changes, and no
+rule checks a fragment.</li>
+<li>A new file name that differs only in letter case from an existing one. On macOS and Windows it is the same file.</li>
+</ul>
 <p>A bare number in a sentence stays. After the change, “intent 0036” can mean the other record, and only a person can know
-which one the author meant. The plan lists each such line.</p>
-<p>When another record has <code>superseded_by: 0036</code> and two records share <code>0036</code>, there is no plan. After
-the change, that text would name the other record without any error. The author writes a path first.</p>
+which one the author meant. The plan lists each such line, and each line that still has the old file name, for example in
+HTML, in a code sample or in a URL with a commit.</p>
 
 <h3 id="rek-4">REK-4. The rest of the repository is listed</h3>
 <p>The library sees the knowledge directory only. The tool asks <code>git ls-files</code> for the other tracked files and
-searches them for the old file name, and for the old id after <code>intent</code> or <code>decision</code>. It lists the lines
-and marks those with the file name, because a link there breaks.</p>
+searches them for the old file name, and for the old id after <code>intent</code> or <code>decision</code>. It lists the two
+kinds of lines apart. A line with the file name can be a link that breaks, and can also be a changelog or a URL with a commit.
+Only a person can say which.</p>
 <p><strong>Alternative:</strong> change the file names there too. It is tempting, because a file name has one meaning. But the
 checks do not cover those files, so the change would not be verified, and a test fixture or a changelog must often keep the
 old name.</p>
 
 <h3 id="sto-1">STO-1. Writing is a different capability</h3>
-<pre><code class="language-scala">/** New texts and deletions, with the texts that they were made from. */
-final case class StoreEdits(writes: Map[StorePath, String], deletes: Set[StorePath], base: StoreSnapshot)
+<pre><code class="language-scala">/** New texts and deletions of Markdown files, with the snapshot that they were made from. */
+final class StoreEdits private (val base: StoreSnapshot, val writes: Map[StorePath, String], val deletes: Set[StorePath]):
+  /** The base with the edits over it. */
+  def applied: StoreSnapshot
 
 trait KnowledgeStore extends KnowledgeReader:
   def commit(edits: StoreEdits): Unit &lt; (Abort[HostingException] &amp; Async)
@@ -209,13 +255,26 @@ object KnowledgeStore:
   def memory(…): KnowledgeStore &lt; Sync
   def disk(store: Path, directory: StorePath): KnowledgeStore
 
+/** `checks` are the plans whose findings must not increase. */
+final case class NewIdRequest(record: DocKey, id: NewId, checks: Chunk[CheckPlan])
+enum NewId { case Next(prefix: Maybe[IdPrefix]), Exactly(id: RecordId) }
+
 trait RecordEditor:
   def planNewId(request: NewIdRequest): NewIdPlan &lt; (Abort[HostingException | RecordEditException] &amp; Async)</code></pre>
 <p>The check still asks for a <code>KnowledgeReader</code>, so it cannot write. The planner asks for a reader too. Only the
 commit needs the store, so a host can show a plan without the right to write.</p>
-<p>A commit compares all files first, and then writes: the new file, the changed files, and the deletion last. A disk has no
-transaction for several files. When a write fails in the middle, the error lists what was written, and
-<code>git</code> gives the old state back. The old file is deleted last, so no text is lost.</p>
+<p>A commit takes a new snapshot first, and compares <em>all</em> its texts and file names with the base. To compare only the
+files that change is not enough: another process can add a link to the old file, or a record with the new id. Then the commit
+writes the new file, the changed files, and the deletion last. Each text goes to a temporary file with a <code>.</code> name in
+the same directory, and is then moved over the target in one step. A file is thus never half written.</p>
+<p>A disk has no transaction for several files. When a step fails, the error lists the files that are already changed.
+<code>kb record rekey --write</code> needs a <code>kb/bundles</code> without uncommitted changes, so <code>git</code> has the
+old text of every file, and the error gives the command that restores them. It refuses a knowledge base that is not in a git
+repository.</p>
+<p>Two limits stay. Another program can write between the comparison and the move, which takes milliseconds. The disk reader
+has the same limit today. And the store does not lock the directory against another <code>kb</code> command.</p>
+<p><strong>Alternative:</strong> a journal with the old texts, and a lock. Git already is that journal, and the tool runs where
+git is. Another host can keep the texts of <code>base</code>.</p>
 
 <h3 id="dat-1">DAT-1. The first prefixes and the shared ids</h3>
 <pre><code class="language-yaml">record_prefixes:
@@ -237,7 +296,10 @@ this is not a second record, and its complete text stays in the other file.</li>
 <li>Give <code>0036-local-web-host-….md</code> the id <code>UI-0001</code> with the new command.</li>
 </ol>
 <p>Then <code>0035</code> is only the GitHub Flavored Markdown profile, and <code>0036</code> only the conformance source.
-<code>kb intent check</code> goes from 17 to 13 warnings.</p>
+<code>kb intent check</code> reports no <code>intent-duplicate-id</code>, and the copy does not count as a stale intent any
+more.</p>
+<p>The link in the intent index gets the new name, but stays at its old place. <code>kb refresh</code> gives the order, as it
+does after every other <code>intent</code> command.</p>
 <p><strong>Alternative:</strong> mark the copy as <code>Superseded</code> by the other one. This keeps a shared id, and it says
 that one idea replaced another one, which is not true.</p>
 
@@ -245,10 +307,10 @@ that one idea replaced another one, which is not true.</p>
 <table>
 <thead><tr><th>Risk</th><th>Mitigation</th></tr></thead>
 <tbody>
-<tr><td>A reference is missed, and it later names another record.</td><td>References by path break visibly, and the check
-refuses the plan. References by a shared id refuse the plan. Mentions in text are listed.</td></tr>
-<tr><td>The edit changes other bytes of a file, such as line endings or a fence.</td><td>The editor changes single lines of the
-source and never writes a parsed document. A test compares all other lines, also with CRLF.</td></tr>
+<tr><td>A reference is missed, and it later names another record.</td><td>All references are compared before and after, and a
+difference refuses the plan. Mentions in text are listed.</td></tr>
+<tr><td>The edit changes other bytes of a file, such as line endings or a fence.</td><td>The editor changes single places
+in the source and never writes a parsed document. A test compares all other characters, also with CRLF.</td></tr>
 <tr><td>Other open branches link to the old file.</td><td>After a merge, <code>kb check</code> reports the broken link there, and
 <code>kb intent show 0036-…</code> cannot find the old file name. The author corrects the link. This is why one record changes
 at a time.</td></tr>

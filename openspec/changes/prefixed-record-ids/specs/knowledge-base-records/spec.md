@@ -12,7 +12,8 @@ Running example: the intent bundle registers `UI` in `record_prefixes`, and has 
 
 ### Requirement: Accept every form of a record id
 Every command that takes a record SHALL accept its id in any letter case and without zeros in front, and its file name
-without `.md`. When the text names several records, the command SHALL fail and list their file names.
+without `.md`. When the text names several records, the command SHALL fail and list their file names. This SHALL include the
+successor in `intent supersede --by`. `kb record rekey` SHALL also accept `bundle-label:/path.md`.
 
 #### Scenario: Id with a prefix
 - **WHEN** the bundle has `UI-0001-local-host.md`, and an author runs `kb intent show ui-1`
@@ -22,9 +23,13 @@ without `.md`. When the text names several records, the command SHALL fail and l
 - **WHEN** an author runs `kb intent show 0036` in the running example
 - **THEN** the command exits with a non-zero code, and lists `0036-local-host` and `0036-other`
 
+#### Scenario: Same file name in two bundles
+- **WHEN** two bundles have the decision `0001-use-yaml.md`, and an author runs `kb record rekey 0001-use-yaml --prefix KB`
+- **THEN** the command fails and lists both as `bundle-label:/path.md`, and each of those texts names one record
+
 ### Requirement: Find a record by a former id
-When no record has an id now, a command SHALL find the record that had it, and SHALL say on the standard error stream that
-the id changed. A command that changes a record SHALL fail instead, and name the new id.
+When no record in the bundles of the search has an id now, a command SHALL find the record that had it, and SHALL say on
+the standard error stream that the id changed. A command that changes a record SHALL fail instead, and name the new id.
 
 #### Scenario: Show by a former id
 - **WHEN** `UI-0001-local-host.md` has `former_ids: ["0036"]`, no record has the id `0036`, and an author runs
@@ -32,7 +37,7 @@ the id changed. A command that changes a record SHALL fail instead, and name the
 - **THEN** the standard output has the JSON of `UI-0001`, and the standard error stream says that `0036` is now `UI-0001`
 
 #### Scenario: Change by a former id
-- **WHEN** an author runs `kb intent start 0036` in the same knowledge base
+- **WHEN** an author runs `kb intent start 0036`, or `kb intent supersede 0001 --by 0036`, in the same knowledge base
 - **THEN** no file changes, and the error names `UI-0001`
 
 ### Requirement: Create an intent with a prefix
@@ -62,25 +67,34 @@ Exactly one of the two SHALL be given.
 - **THEN** the command fails and says that only one of the two is possible
 
 ### Requirement: Write a new id that is checked
-With `--write`, `kb record rekey` SHALL write the files only when neither `kb check` nor `kb intent check` would report a
-new finding. Afterwards, it SHALL read the files again, run both checks on them, and fail when a finding is new.
+With `--write`, `kb record rekey` SHALL write the files only when every reference keeps its target, and neither `kb check` nor
+`kb intent check` would report more. Afterwards, it SHALL read the files again and compare both again. It SHALL refuse to write
+when `kb/bundles` has changes that are not in a commit, or is not in a git repository. When it fails after the first file was
+written, the error SHALL give the command that restores the files.
 
 #### Scenario: Verified change
 - **WHEN** an author runs `kb record rekey 0036-local-host --prefix UI --write`
 - **THEN** the files are as in the preview, the link of the design note is not broken, and neither check has a new finding
 
 #### Scenario: Refused change
-- **WHEN** the change would give a new `link-broken` error
+- **WHEN** a mirrored document links to the record
 - **THEN** no file changes, the command exits with a non-zero code, and the error has the file and the line
+
+#### Scenario: Uncommitted text
+- **WHEN** a document in `kb/bundles` has a paragraph that is not in a commit, and an author runs the command with `--write`
+- **THEN** no file changes, and the error names the document
+
+#### Scenario: Decisions only
+- **WHEN** no bundle has intents, and an author gives a decision a new id
+- **THEN** the checks of `kb check` decide alone
 
 ### Requirement: List the mentions in the rest of the repository
 `kb record rekey` SHALL list the lines of the tracked text files outside `kb/bundles` that have the old file name, or the old
-id after the word `intent` or `decision` in any letter case. It SHALL NOT change them. It SHALL mark a line with the old file
-name, because a link there breaks.
+id after the word `intent` or `decision` in any letter case. It SHALL NOT change them, and SHALL list the two kinds apart.
 
 #### Scenario: Link in a README
 - **WHEN** `morphir/appkit/README.md` links to the old file, and the record gets a new id
-- **THEN** the output has that file and line, marked as a reference that breaks
+- **THEN** the output has that file and line below the old file name
 
 #### Scenario: Comment in code
 - **WHEN** a source file has the comment `// See intent 0036.`

@@ -20,16 +20,17 @@ without any error.
 - `kb intent new --prefix UI` gives the next number of that prefix. Without the option, it gives the next plain number, as
   today.
 - **New command:** `kb record rekey <record> --prefix UI` gives a record a new id with the next free number, and
-  `--id UI-0007` gives exactly that one. It shows what would change. With `--write`, it makes the changes.
+  `--id UI-0007` gives exactly that one. It shows what would change. With `--write`, it makes the changes, when `kb/bundles`
+  has no uncommitted changes.
 - A rekeyed record keeps its old id in the new key `former_ids`, so `kb intent show 0036` still finds it when no other
   record has the id now.
 
 **Hosting library (`morphir-knowledge-hosting`)**
 
-- `KnowledgeStore`, a reader that can also write, over memory and a disk. A write fails when a file changed after the
-  plan was made.
-- `RecordEditor`, which plans a new id for a record: the file, the heading, the links and the record references. It checks
-  the planned files in memory and refuses a plan that gives a new finding.
+- `KnowledgeStore`, a reader that can also write Markdown files, over memory and a disk. A write fails when any file of the
+  knowledge directory changed after the plan was made.
+- `RecordEditor`, which plans a new id for a record: the file, the heading, the links and the record references. It refuses a
+  plan after which a reference names something else, or a check reports more.
 
 **OKF library (`morphir-knowledge-okf`)**
 
